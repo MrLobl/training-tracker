@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f1419">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Training">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" href="icons/icon-192.png">
+  <title>Training Tracker</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header id="top">
+    <div class="toprow">
+      <div class="titles">
+        <div id="wtitle">Loading…</div>
+        <div id="wsub" class="muted"></div>
+      </div>
+      <button id="clock" class="clock" aria-label="Session clock">
+        <span id="clockval">0:00</span><span class="cap">/ 60:00</span>
+        <span id="clockhint" class="hint">tap to start</span>
+      </button>
+      <button id="menubtn" class="iconbtn" aria-label="Menu">⋯</button>
+    </div>
+    <nav id="days" class="days" aria-label="Pick a day"></nav>
+    <div id="banner" class="banner hidden"></div>
+  </header>
+
+  <main id="main"></main>
+
+  <div id="timer" class="timer hidden" role="status" aria-live="polite"></div>
+
+  <dialog id="menu">
+    <h2>Menu</h2>
+    <div class="menulist">
+      <button data-menu="export-json">Export log (JSON)</button>
+      <button data-menu="export-csv">Export log (CSV)</button>
+      <button data-menu="history">History</button>
+      <button data-menu="sound">Sound: <span id="soundstate">on</span></button>
+      <button data-menu="discard" class="danger">Discard current workout</button>
+      <button data-menu="close">Close</button>
+    </div>
+    <p class="muted small">Add to Home Screen (Share → Add to Home Screen) to use it like an app, offline too.</p>
+  </dialog>
+
+  <dialog id="history"><h2>History</h2><div id="historylist"></div><button data-menu="close-history">Close</button></dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>

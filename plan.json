@@ -1,0 +1,1604 @@
+{
+  "schemaVersion": 1,
+  "name": "12-week plan: strength plus engine",
+  "blockStart": "2026-12-07",
+  "sessionCapSec": 3600,
+  "warnBeforeCapSec": 600,
+  "weekdays": {
+    "mon": "mon-push",
+    "tue": "tue-pull",
+    "wed": "wed-legs",
+    "thu": "thu-push",
+    "fri": "fri-pull",
+    "sat": "sat-legs",
+    "sun": null
+  },
+  "scheduleOverrides": [
+    {
+      "from": "2027-01-04",
+      "to": "2027-02-14",
+      "days": {
+        "mon": "mon-push-sprint",
+        "thu": "thu-push-sprint"
+      }
+    },
+    {
+      "from": "2027-01-04",
+      "to": "2027-02-28",
+      "days": {
+        "tue": "tue-deadlift"
+      }
+    }
+  ],
+  "workouts": [
+    {
+      "id": "mon-push",
+      "title": "Mon Push",
+      "subtitle": "Push (heavy) + rower intervals",
+      "blocks": [
+        {
+          "type": "strength",
+          "id": "bench",
+          "name": "Barbell Bench Press",
+          "restSec": 150,
+          "sets": [
+            {
+              "warmup": true,
+              "weightKg": 20,
+              "reps": 10,
+              "note": "bar"
+            },
+            {
+              "warmup": true,
+              "weightKg": 60,
+              "reps": 5
+            },
+            {
+              "warmup": true,
+              "weightKg": 75,
+              "reps": 3
+            },
+            {
+              "warmup": true,
+              "weightKg": 85,
+              "reps": 1
+            },
+            {
+              "weightKg": 90,
+              "reps": 5
+            },
+            {
+              "weightKg": 90,
+              "reps": 5
+            },
+            {
+              "weightKg": 90,
+              "reps": 5
+            },
+            {
+              "weightKg": 90,
+              "reps": 5
+            }
+          ]
+        },
+        {
+          "type": "strength",
+          "id": "btn-push-press",
+          "name": "Behind the Neck Push Press",
+          "restSec": 120,
+          "sets": [
+            {
+              "weightKg": 47.5,
+              "reps": 5
+            },
+            {
+              "weightKg": 47.5,
+              "reps": 5
+            },
+            {
+              "weightKg": 47.5,
+              "reps": 5
+            },
+            {
+              "weightKg": 47.5,
+              "reps": 5
+            }
+          ]
+        },
+        {
+          "type": "superset",
+          "id": "ss-pullover-dip",
+          "name": "Superset: Pullover + Dip",
+          "restSec": 90,
+          "exercises": [
+            {
+              "id": "db-pullover",
+              "name": "Dumbbell Pullover",
+              "sets": [
+                {
+                  "weightKg": 85,
+                  "reps": 8
+                },
+                {
+                  "weightKg": 85,
+                  "reps": 8
+                },
+                {
+                  "weightKg": 85,
+                  "reps": 8
+                }
+              ]
+            },
+            {
+              "id": "dip",
+              "name": "Dip",
+              "bodyweight": true,
+              "sets": [
+                {
+                  "reps": 10
+                },
+                {
+                  "reps": 10
+                },
+                {
+                  "reps": 10
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "interval",
+          "id": "mon-intervals",
+          "name": "Rowing intervals",
+          "rounds": 5,
+          "workSec": 120,
+          "restSec": 60,
+          "detail": "2:00 moderate-hard, 1:00 easy between. Cycling - Stationary if the rower is taken.",
+          "log": [
+            {
+              "key": "cal",
+              "label": "Calories per round"
+            }
+          ]
+        },
+        {
+          "type": "strength",
+          "id": "cable-crunch",
+          "name": "Cable Crunch",
+          "sets": [
+            {
+              "weightKg": 37.5,
+              "reps": 12
+            },
+            {
+              "weightKg": 37.5,
+              "reps": 12
+            },
+            {
+              "weightKg": 37.5,
+              "reps": 12
+            }
+          ]
+        },
+        {
+          "type": "strength",
+          "id": "side-bridge",
+          "name": "Side Bridge",
+          "metric": "time",
+          "sets": [
+            {
+              "durationSec": 30,
+              "note": "each side"
+            },
+            {
+              "durationSec": 30,
+              "note": "each side"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tue-pull",
+      "title": "Tue Pull",
+      "subtitle": "Pull (heavy) + carry/ski EMOM",
+      "blocks": [
+        {
+          "type": "strength",
+          "id": "deadlift",
+          "name": "Deadlift",
+          "restSec": 150,
+          "sets": [
+            {
+              "warmup": true,
+              "weightKg": 60,
+              "reps": 5
+            },
+            {
+              "warmup": true,
+              "weightKg": 100,
+              "reps": 3
+            },
+            {
+              "warmup": true,
+              "weightKg": 130,
+              "reps": 1
+            },
+            {
+              "weightKg": 150,
+              "reps": 3
+            },
+            {
+              "weightKg": 150,
+              "reps": 3
+            },
+            {
+              "weightKg": 150,
+              "reps": 3
+            }
+          ]
+        },
+        {
+          "type": "strength",
+          "id": "bb-row",
+          "name": "Bent Over Barbell Row",
+          "restSec": 120,
+          "sets": [
+            {
+              "weightKg": 90,
+              "reps": 6
+            },
+            {
+              "weightKg": 90,
+              "reps": 6
+            },
+            {
+              "weightKg": 90,
+              "reps": 6
+            },
+            {
+              "weightKg": 90,
+              "reps": 6
+            }
+          ]
+        },
+        {
+          "type": "superset",
+          "id": "ss-pullup-facepull",
+          "name": "Superset: Pull-up + Face Pull",
+          "restSec": 90,
+          "exercises": [
+            {
+              "id": "ng-pullup",
+              "name": "Neutral Grip Pull Up",
+              "bodyweight": true,
+              "sets": [
+                {
+                  "reps": 8
+                },
+                {
+                  "reps": 8
+                },
+                {
+                  "reps": 8
+                },
+                {
+                  "reps": 8
+                }
+              ]
+            },
+            {
+              "id": "face-pull",
+              "name": "Seated Cable Lying Face Pull",
+              "sets": [
+                {
+                  "weightKg": 35,
+                  "reps": 12,
+                  "repsMax": 15
+                },
+                {
+                  "weightKg": 35,
+                  "reps": 12,
+                  "repsMax": 15
+                },
+                {
+                  "weightKg": 35,
+                  "reps": 12,
+                  "repsMax": 15
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "strength",
+          "id": "incline-db-row",
+          "name": "Incline Dumbbell Row",
+          "restSec": 60,
+          "sets": [
+            {
+              "weightKg": 38,
+              "reps": 8,
+              "repsMax": 10
+            },
+            {
+              "weightKg": 38,
+              "reps": 8,
+              "repsMax": 10
+            },
+            {
+              "weightKg": 38,
+              "reps": 8,
+              "repsMax": 10
+            }
+          ]
+        },
+        {
+          "type": "emom",
+          "id": "tue-emom",
+          "name": "EMOM 12: carry + ski",
+          "minutes": 12,
+          "slots": [
+            {
+              "name": "Dumbbell Farmer Carry",
+              "detail": "40 m @ 2×26 kg",
+              "metric": "distance",
+              "distanceM": 40,
+              "weightKg": 26,
+              "weightLabel": "2×26 kg"
+            },
+            {
+              "name": "Skierg - Butterfly",
+              "detail": "10 cal, moderate",
+              "metric": "cal",
+              "cal": 10
+            }
+          ],
+          "note": "Odd minutes carry, even minutes ski. Standard DBs or KBs; plate pinch if those are taken."
+        },
+        {
+          "type": "strength",
+          "id": "hlr",
+          "name": "Hanging Leg Raise",
+          "bodyweight": true,
+          "restSec": 45,
+          "sets": [
+            {
+              "reps": 10
+            },
+            {
+              "reps": 10
+            },
+            {
+              "reps": 10
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "wed-legs",
+      "title": "Wed Legs",
+      "subtitle": "Legs (squat) + Zone 2 spin",
+      "blocks": [
+        {
+          "type": "strength",
+          "id": "back-squat",
+          "name": "Back Squat",
+          "restSec": 150,
+          "note": "Rest 2:30–3:00",
+          "sets": [
+            {
+              "warmup": true,
+              "weightKg": 20,
+              "reps": 8,
+              "note": "bar"
+            },
+            {
+              "warmup": true,
+              "weightKg": 60,
+              "reps": 5
+            },
+            {
+              "warmup": true,
+              "weightKg": 90,
+              "reps": 3
+            },
+            {
+              "warmup": true,
+              "weightKg": 110,
+              "reps": 1
+            },
+            {
+              "weightKg": 120,
+              "reps": 4
+            },
+            {
+              "weightKg": 120,
+              "reps": 4
+            },
+            {
+              "weightKg": 120,
+              "reps": 4
+            },
+            {
+              "weightKg": 120,
+              "reps": 4
+            }
+          ]
+        },
+        {
+          "type": "strength",
+          "id": "leg-press",
+          "name": "Leg Press",
+          "restSec": 120,
+          "sets": [
+            {
+              "weightKg": 330,
+              "reps": 8
+            },
+            {
+              "weightKg": 330,
+              "reps": 8
+            },
+            {
+              "weightKg": 330,
+              "reps": 8
+            }
+          ]
+        },
+        {
+          "type": "strength",
+          "id": "rdl",
+          "name": "Romanian Deadlift",
+          "restSec": 120,
+          "sets": [
+            {
+              "weightKg": 105,
+              "reps": 8
+            },
+            {
+              "weightKg": 105,
+              "reps": 8
+            },
+            {
+              "weightKg": 105,
+              "reps": 8
+            }
+          ]
+        },
+        {
+          "type": "superset",
+          "id": "ss-stepup-curl",
+          "name": "Superset: Step Up + Leg Curl",
+          "restSec": 60,
+          "exercises": [
+            {
+              "id": "db-step-up",
+              "name": "Dumbbell Step Up",
+              "sets": [
+                {
+                  "weightKg": 22.5,
+                  "reps": 10,
+                  "note": "per leg"
+                },
+                {
+                  "weightKg": 22.5,
+                  "reps": 10,
+                  "note": "per leg"
+                },
+                {
+                  "weightKg": 22.5,
+                  "reps": 10,
+                  "note": "per leg"
+                }
+              ]
+            },
+            {
+              "id": "seated-leg-curl",
+              "name": "Seated Leg Curl",
+              "sets": [
+                {
+                  "weightKg": 80,
+                  "reps": 10
+                },
+                {
+                  "weightKg": 80,
+                  "reps": 10
+                },
+                {
+                  "weightKg": 80,
+                  "reps": 10
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "steady",
+          "id": "zone2",
+          "name": "Cycling - Stationary",
+          "durationSec": 600,
+          "detail": "Easy, Zone 2"
+        },
+        {
+          "type": "superset",
+          "id": "ss-calf-hlr",
+          "name": "Superset: Calf Press + Hanging Leg Raise",
+          "exercises": [
+            {
+              "id": "calf-press",
+              "name": "Seated Machine Calf Press",
+              "sets": [
+                {
+                  "weightKg": 80,
+                  "reps": 12
+                },
+                {
+                  "weightKg": 80,
+                  "reps": 12
+                },
+                {
+                  "weightKg": 80,
+                  "reps": 12
+                }
+              ]
+            },
+            {
+              "id": "hlr",
+              "name": "Hanging Leg Raise",
+              "bodyweight": true,
+              "sets": [
+                {
+                  "reps": 10
+                },
+                {
+                  "reps": 10
+                },
+                {
+                  "reps": 10
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "thu-push",
+      "title": "Thu Push",
+      "subtitle": "Push (volume) + AMRAP 10",
+      "blocks": [
+        {
+          "type": "strength",
+          "id": "db-incline",
+          "name": "Dumbbell Incline Bench Press",
+          "restSec": 120,
+          "note": "Warm up first. When all 4 sets hit 8, go to 40 kg.",
+          "sets": [
+            {
+              "weightKg": 38,
+              "reps": 6,
+              "repsMax": 8
+            },
+            {
+              "weightKg": 38,
+              "reps": 6,
+              "repsMax": 8
+            },
+            {
+              "weightKg": 38,
+              "reps": 6,
+              "repsMax": 8
+            },
+            {
+              "weightKg": 38,
+              "reps": 6,
+              "repsMax": 8
+            }
+          ]
+        },
+        {
+          "type": "strength",
+          "id": "db-shoulder-press",
+          "name": "Dumbbell Shoulder Press",
+          "restSec": 120,
+          "sets": [
+            {
+              "weightKg": 30,
+              "reps": 6,
+              "repsMax": 8
+            },
+            {
+              "weightKg": 30,
+              "reps": 6,
+              "repsMax": 8
+            },
+            {
+              "weightKg": 30,
+              "reps": 6,
+              "repsMax": 8
+            }
+          ]
+        },
+        {
+          "type": "superset",
+          "id": "ss-fly-lateral",
+          "name": "Superset: Fly + Lateral Raise",
+          "restSec": 60,
+          "exercises": [
+            {
+              "id": "machine-fly",
+              "name": "Machine Fly",
+              "sets": [
+                {
+                  "weightKg": 55,
+                  "reps": 12
+                },
+                {
+                  "weightKg": 55,
+                  "reps": 12
+                },
+                {
+                  "weightKg": 55,
+                  "reps": 12
+                }
+              ]
+            },
+            {
+              "id": "cable-lateral",
+              "name": "Cable Lateral Raise",
+              "sets": [
+                {
+                  "weightKg": 7.5,
+                  "reps": 12,
+                  "repsMax": 15
+                },
+                {
+                  "weightKg": 7.5,
+                  "reps": 12,
+                  "repsMax": 15
+                },
+                {
+                  "weightKg": 7.5,
+                  "reps": 12,
+                  "repsMax": 15
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "superset",
+          "id": "ss-tri-scap",
+          "name": "Superset: Tricep Extension + Scapula Push",
+          "restSec": 60,
+          "exercises": [
+            {
+              "id": "oh-tri-ext",
+              "name": "Seated Overhead Tricep Extension",
+              "sets": [
+                {
+                  "weightKg": 25,
+                  "reps": 10,
+                  "repsMax": 12
+                },
+                {
+                  "weightKg": 25,
+                  "reps": 10,
+                  "repsMax": 12
+                },
+                {
+                  "weightKg": 25,
+                  "reps": 10,
+                  "repsMax": 12
+                }
+              ]
+            },
+            {
+              "id": "scapula-push",
+              "name": "Scapula Push",
+              "bodyweight": true,
+              "sets": [
+                {
+                  "reps": 12
+                },
+                {
+                  "reps": 12
+                },
+                {
+                  "reps": 12
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "amrap",
+          "id": "thu-amrap",
+          "name": "AMRAP 10",
+          "durationSec": 600,
+          "moves": [
+            "Rowing 10 cal (Cycling - Stationary if the rower is taken)",
+            "Dumbbell Squat To Shoulder Press 8 @ 2×15 kg",
+            "Sit Up 10"
+          ],
+          "note": "Piece A, go round after round. Score = rounds + reps."
+        },
+        {
+          "type": "strength",
+          "id": "plank",
+          "name": "Plank",
+          "metric": "time",
+          "sets": [
+            {
+              "durationSec": 45
+            },
+            {
+              "durationSec": 45
+            },
+            {
+              "durationSec": 45
+            }
+          ]
+        },
+        {
+          "type": "strength",
+          "id": "dead-bug",
+          "name": "Dead Bug",
+          "bodyweight": true,
+          "sets": [
+            {
+              "reps": 8,
+              "note": "per side"
+            },
+            {
+              "reps": 8,
+              "note": "per side"
+            },
+            {
+              "reps": 8,
+              "note": "per side"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fri-pull",
+      "title": "Fri Pull",
+      "subtitle": "Pull (volume) + 2000 m benchmark",
+      "blocks": [
+        {
+          "type": "strength",
+          "id": "lat-pulldown",
+          "name": "Wide Grip Lat Pulldown",
+          "restSec": 90,
+          "note": "When all 4 sets hit 14, go to 72.5 kg.",
+          "sets": [
+            {
+              "weightKg": 70,
+              "reps": 12
+            },
+            {
+              "weightKg": 70,
+              "reps": 12
+            },
+            {
+              "weightKg": 70,
+              "reps": 12
+            },
+            {
+              "weightKg": 70,
+              "reps": 12
+            }
+          ]
+        },
+        {
+          "type": "strength",
+          "id": "cable-row",
+          "name": "Wide Grip Cable Row",
+          "restSec": 90,
+          "sets": [
+            {
+              "weightKg": 62.5,
+              "reps": 12
+            },
+            {
+              "weightKg": 62.5,
+              "reps": 12
+            },
+            {
+              "weightKg": 62.5,
+              "reps": 12
+            },
+            {
+              "weightKg": 62.5,
+              "reps": 12
+            }
+          ]
+        },
+        {
+          "type": "strength",
+          "id": "db-row",
+          "name": "Dumbbell Row",
+          "restSec": 90,
+          "sets": [
+            {
+              "weightKg": 40,
+              "reps": 8,
+              "repsMax": 10,
+              "note": "per arm"
+            },
+            {
+              "weightKg": 40,
+              "reps": 8,
+              "repsMax": 10,
+              "note": "per arm"
+            },
+            {
+              "weightKg": 40,
+              "reps": 8,
+              "repsMax": 10,
+              "note": "per arm"
+            }
+          ]
+        },
+        {
+          "type": "superset",
+          "id": "ss-curls",
+          "name": "Superset: Spider Curls + Hammer Curls",
+          "restSec": 60,
+          "exercises": [
+            {
+              "id": "spider-curl",
+              "name": "Spider Curls",
+              "sets": [
+                {
+                  "weightKg": 16,
+                  "reps": 10
+                },
+                {
+                  "weightKg": 16,
+                  "reps": 10
+                },
+                {
+                  "weightKg": 16,
+                  "reps": 10
+                }
+              ]
+            },
+            {
+              "id": "hammer-curl",
+              "name": "Cross Body Hammer Curls",
+              "sets": [
+                {
+                  "weightKg": 18,
+                  "reps": 10
+                },
+                {
+                  "weightKg": 18,
+                  "reps": 10
+                },
+                {
+                  "weightKg": 18,
+                  "reps": 10
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "strength",
+          "id": "rear-delt-fly",
+          "name": "Single Arm Rear Delt Fly",
+          "restSec": 45,
+          "sets": [
+            {
+              "weightKg": 6.25,
+              "reps": 15
+            },
+            {
+              "weightKg": 6.25,
+              "reps": 15
+            },
+            {
+              "weightKg": 6.25,
+              "reps": 15
+            }
+          ]
+        },
+        {
+          "type": "fortime",
+          "id": "row-2000",
+          "name": "Rowing: 2000 m for time",
+          "distanceM": 2000,
+          "detail": "Benchmark. Warm up 3:00 easy plus 2 short 10 s pickups, then the test.",
+          "log": [
+            {
+              "key": "avgHr",
+              "label": "Avg HR"
+            },
+            {
+              "key": "peakHr",
+              "label": "Peak HR"
+            },
+            {
+              "key": "hrDrop1",
+              "label": "1-min HR drop"
+            }
+          ]
+        },
+        {
+          "type": "strength",
+          "id": "hlr",
+          "name": "Hanging Leg Raise",
+          "bodyweight": true,
+          "sets": [
+            {
+              "reps": 10
+            },
+            {
+              "reps": 10
+            },
+            {
+              "reps": 10
+            }
+          ]
+        },
+        {
+          "type": "strength",
+          "id": "side-bridge",
+          "name": "Side Bridge",
+          "metric": "time",
+          "sets": [
+            {
+              "durationSec": 30,
+              "note": "each side"
+            },
+            {
+              "durationSec": 30,
+              "note": "each side"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sat-legs",
+      "title": "Sat Legs",
+      "subtitle": "Legs (single-leg + glutes) + sled/ski EMOM",
+      "blocks": [
+        {
+          "type": "strength",
+          "id": "zercher",
+          "name": "Zercher Squat",
+          "restSec": 150,
+          "sets": [
+            {
+              "warmup": true,
+              "weightKg": 50,
+              "reps": 8
+            },
+            {
+              "warmup": true,
+              "weightKg": 60,
+              "reps": 5
+            },
+            {
+              "warmup": true,
+              "weightKg": 80,
+              "reps": 3
+            },
+            {
+              "weightKg": 85,
+              "reps": 6
+            },
+            {
+              "weightKg": 85,
+              "reps": 6
+            },
+            {
+              "weightKg": 85,
+              "reps": 6
+            }
+          ]
+        },
+        {
+          "type": "strength",
+          "id": "hip-thrust",
+          "name": "Hip Thrust",
+          "restSec": 90,
+          "sets": [
+            {
+              "weightKg": 85,
+              "reps": 12
+            },
+            {
+              "weightKg": 85,
+              "reps": 12
+            },
+            {
+              "weightKg": 85,
+              "reps": 12
+            }
+          ]
+        },
+        {
+          "type": "strength",
+          "id": "bss",
+          "name": "Bodyweight Bulgarian Split Squat",
+          "restSec": 60,
+          "sets": [
+            {
+              "weightKg": 25,
+              "reps": 8,
+              "note": "per leg"
+            },
+            {
+              "weightKg": 25,
+              "reps": 8,
+              "note": "per leg"
+            },
+            {
+              "weightKg": 25,
+              "reps": 8,
+              "note": "per leg"
+            }
+          ]
+        },
+        {
+          "type": "superset",
+          "id": "ss-ext-curl",
+          "name": "Superset: Leg Extension + Leg Curl",
+          "restSec": 60,
+          "exercises": [
+            {
+              "id": "sl-leg-ext",
+              "name": "Single Leg Leg Extension",
+              "sets": [
+                {
+                  "weightKg": 40,
+                  "reps": 10,
+                  "note": "per leg"
+                },
+                {
+                  "weightKg": 40,
+                  "reps": 10,
+                  "note": "per leg"
+                },
+                {
+                  "weightKg": 40,
+                  "reps": 10,
+                  "note": "per leg"
+                }
+              ]
+            },
+            {
+              "id": "seated-leg-curl",
+              "name": "Seated Leg Curl",
+              "sets": [
+                {
+                  "weightKg": 75,
+                  "reps": 12
+                },
+                {
+                  "weightKg": 75,
+                  "reps": 12
+                },
+                {
+                  "weightKg": 75,
+                  "reps": 12
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "emom",
+          "id": "sat-emom",
+          "name": "EMOM 12: sled + ski",
+          "minutes": 12,
+          "slots": [
+            {
+              "name": "Sled Push",
+              "detail": "20 m + 20 m, RPE 7 (20 m in 12–15 s)",
+              "metric": "distance",
+              "distanceM": 40
+            },
+            {
+              "name": "Skierg - Butterfly",
+              "detail": "10 cal, moderate",
+              "metric": "cal",
+              "cal": 10
+            }
+          ],
+          "note": "Odd minutes sled, even minutes ski."
+        },
+        {
+          "type": "strength",
+          "id": "calf-press",
+          "name": "Seated Machine Calf Press",
+          "sets": [
+            {
+              "weightKg": 80,
+              "reps": 12
+            },
+            {
+              "weightKg": 80,
+              "reps": 12
+            },
+            {
+              "weightKg": 80,
+              "reps": 12
+            }
+          ]
+        },
+        {
+          "type": "strength",
+          "id": "cable-crunch",
+          "name": "Cable Crunch",
+          "sets": [
+            {
+              "weightKg": 37.5,
+              "reps": 12
+            },
+            {
+              "weightKg": 37.5,
+              "reps": 12
+            },
+            {
+              "weightKg": 37.5,
+              "reps": 12
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tue-deadlift",
+      "title": "Tue Deadlift Program",
+      "subtitle": "Deadlift programme week 1 (Tue 5 Jan)",
+      "blocks": [
+        {
+          "type": "strength",
+          "id": "deadlift",
+          "name": "Deadlift",
+          "note": "Warm up to the top set. Top set 1×3 @ 137.5 (75%), back-offs 6×3 @ 110 (60%), rest 60 s on back-offs. Update loads each programme week.",
+          "sets": [
+            {
+              "weightKg": 137.5,
+              "reps": 3,
+              "note": "top set 75%"
+            },
+            {
+              "weightKg": 110,
+              "reps": 3
+            },
+            {
+              "weightKg": 110,
+              "reps": 3
+            },
+            {
+              "weightKg": 110,
+              "reps": 3
+            },
+            {
+              "weightKg": 110,
+              "reps": 3
+            },
+            {
+              "weightKg": 110,
+              "reps": 3
+            },
+            {
+              "weightKg": 110,
+              "reps": 3
+            }
+          ]
+        },
+        {
+          "type": "strength",
+          "id": "trap-bar",
+          "name": "Trap Bar Deadlift",
+          "restSec": 120,
+          "sets": [
+            {
+              "weightKg": 117.5,
+              "reps": 6
+            },
+            {
+              "weightKg": 117.5,
+              "reps": 6
+            }
+          ]
+        },
+        {
+          "type": "strength",
+          "id": "ng-pullup",
+          "name": "Neutral Grip Pull Up",
+          "bodyweight": true,
+          "restSec": 90,
+          "sets": [
+            {
+              "reps": 5
+            },
+            {
+              "reps": 5
+            },
+            {
+              "reps": 5
+            }
+          ]
+        },
+        {
+          "type": "strength",
+          "id": "pull-through",
+          "name": "Cable Pull Through",
+          "restSec": 75,
+          "note": "30–35 kg, stack weight at RPE 7",
+          "sets": [
+            {
+              "weightKg": 30,
+              "reps": 12
+            },
+            {
+              "weightKg": 30,
+              "reps": 12
+            },
+            {
+              "weightKg": 30,
+              "reps": 12
+            }
+          ]
+        },
+        {
+          "type": "strength",
+          "id": "ghr",
+          "name": "Glute Ham Raise",
+          "bodyweight": true,
+          "restSec": 60,
+          "note": "Seated Leg Curl if no GHR",
+          "sets": [
+            {
+              "reps": 8
+            },
+            {
+              "reps": 8
+            },
+            {
+              "reps": 8
+            }
+          ]
+        },
+        {
+          "type": "strength",
+          "id": "suitcase",
+          "name": "Suitcase Deadlift",
+          "restSec": 60,
+          "sets": [
+            {
+              "weightKg": 40,
+              "reps": 3,
+              "note": "each side"
+            },
+            {
+              "weightKg": 40,
+              "reps": 3,
+              "note": "each side"
+            },
+            {
+              "weightKg": 40,
+              "reps": 3,
+              "note": "each side"
+            }
+          ]
+        },
+        {
+          "type": "steady",
+          "id": "easy-spin",
+          "name": "Cycling - Stationary",
+          "durationSec": 600,
+          "detail": "Easy (or Skierg - Butterfly)"
+        }
+      ]
+    },
+    {
+      "id": "mon-push-sprint",
+      "title": "Mon Push (sprints)",
+      "subtitle": "Sprint weeks 5–10: short sprints",
+      "blocks": [
+        {
+          "type": "strength",
+          "id": "bench",
+          "name": "Barbell Bench Press",
+          "restSec": 150,
+          "sets": [
+            {
+              "warmup": true,
+              "weightKg": 20,
+              "reps": 10,
+              "note": "bar"
+            },
+            {
+              "warmup": true,
+              "weightKg": 60,
+              "reps": 5
+            },
+            {
+              "warmup": true,
+              "weightKg": 75,
+              "reps": 3
+            },
+            {
+              "warmup": true,
+              "weightKg": 85,
+              "reps": 1
+            },
+            {
+              "weightKg": 90,
+              "reps": 5
+            },
+            {
+              "weightKg": 90,
+              "reps": 5
+            },
+            {
+              "weightKg": 90,
+              "reps": 5
+            },
+            {
+              "weightKg": 90,
+              "reps": 5
+            }
+          ]
+        },
+        {
+          "type": "strength",
+          "id": "btn-push-press",
+          "name": "Behind the Neck Push Press",
+          "restSec": 120,
+          "sets": [
+            {
+              "weightKg": 47.5,
+              "reps": 5
+            },
+            {
+              "weightKg": 47.5,
+              "reps": 5
+            },
+            {
+              "weightKg": 47.5,
+              "reps": 5
+            }
+          ]
+        },
+        {
+          "type": "strength",
+          "id": "db-pullover",
+          "name": "Dumbbell Pullover",
+          "restSec": 90,
+          "sets": [
+            {
+              "weightKg": 85,
+              "reps": 8
+            },
+            {
+              "weightKg": 85,
+              "reps": 8
+            },
+            {
+              "weightKg": 85,
+              "reps": 8
+            }
+          ]
+        },
+        {
+          "type": "interval",
+          "id": "mon-sprints",
+          "name": "Sled Push sprints",
+          "rounds": 10,
+          "workSec": 5,
+          "restSec": 50,
+          "detail": "Work 4–5 s all-out, 50 s rest. Warm up: 4 × 4–5 s at 60/70/80/90%. Air Bike if the sled is taken.",
+          "prep": [
+            {
+              "label": "Build-up 60%",
+              "sec": 5
+            },
+            {
+              "label": "Build-up 70%",
+              "sec": 5
+            },
+            {
+              "label": "Build-up 80%",
+              "sec": 5
+            },
+            {
+              "label": "Build-up 90%",
+              "sec": 5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "thu-push-sprint",
+      "title": "Thu Push (sprints)",
+      "subtitle": "Sprint weeks 5–10: long sprints",
+      "blocks": [
+        {
+          "type": "strength",
+          "id": "db-incline",
+          "name": "Dumbbell Incline Bench Press",
+          "restSec": 120,
+          "sets": [
+            {
+              "weightKg": 38,
+              "reps": 6,
+              "repsMax": 8
+            },
+            {
+              "weightKg": 38,
+              "reps": 6,
+              "repsMax": 8
+            },
+            {
+              "weightKg": 38,
+              "reps": 6,
+              "repsMax": 8
+            },
+            {
+              "weightKg": 38,
+              "reps": 6,
+              "repsMax": 8
+            }
+          ]
+        },
+        {
+          "type": "strength",
+          "id": "db-shoulder-press",
+          "name": "Dumbbell Shoulder Press",
+          "restSec": 120,
+          "sets": [
+            {
+              "weightKg": 30,
+              "reps": 6,
+              "repsMax": 8
+            },
+            {
+              "weightKg": 30,
+              "reps": 6,
+              "repsMax": 8
+            },
+            {
+              "weightKg": 30,
+              "reps": 6,
+              "repsMax": 8
+            }
+          ]
+        },
+        {
+          "type": "superset",
+          "id": "ss-fly-lateral",
+          "name": "Superset: Fly + Lateral Raise",
+          "restSec": 60,
+          "exercises": [
+            {
+              "id": "machine-fly",
+              "name": "Machine Fly",
+              "sets": [
+                {
+                  "weightKg": 55,
+                  "reps": 12
+                },
+                {
+                  "weightKg": 55,
+                  "reps": 12
+                },
+                {
+                  "weightKg": 55,
+                  "reps": 12
+                }
+              ]
+            },
+            {
+              "id": "cable-lateral",
+              "name": "Cable Lateral Raise",
+              "sets": [
+                {
+                  "weightKg": 7.5,
+                  "reps": 12,
+                  "repsMax": 15
+                },
+                {
+                  "weightKg": 7.5,
+                  "reps": 12,
+                  "repsMax": 15
+                },
+                {
+                  "weightKg": 7.5,
+                  "reps": 12,
+                  "repsMax": 15
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "superset",
+          "id": "ss-tri-scap",
+          "name": "Superset: Tricep Extension + Scapula Push",
+          "restSec": 60,
+          "exercises": [
+            {
+              "id": "oh-tri-ext",
+              "name": "Seated Overhead Tricep Extension",
+              "sets": [
+                {
+                  "weightKg": 25,
+                  "reps": 10,
+                  "repsMax": 12
+                },
+                {
+                  "weightKg": 25,
+                  "reps": 10,
+                  "repsMax": 12
+                },
+                {
+                  "weightKg": 25,
+                  "reps": 10,
+                  "repsMax": 12
+                }
+              ]
+            },
+            {
+              "id": "scapula-push",
+              "name": "Scapula Push",
+              "bodyweight": true,
+              "sets": [
+                {
+                  "reps": 12
+                },
+                {
+                  "reps": 12
+                },
+                {
+                  "reps": 12
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "interval",
+          "id": "thu-sprints",
+          "name": "Running - Treadmill sprints",
+          "rounds": 5,
+          "workSec": 9,
+          "restSec": 100,
+          "detail": "Work 8–9 s all-out at 10–15% incline, 100 s rest. Warm up: 4 × 8–9 s at 60/70/80/90%. Straddle, step on, step off; don't jump off a moving belt. Sled Push if the treadmill is taken.",
+          "prep": [
+            {
+              "label": "Build-up 60%",
+              "sec": 9
+            },
+            {
+              "label": "Build-up 70%",
+              "sec": 9
+            },
+            {
+              "label": "Build-up 80%",
+              "sec": 9
+            },
+            {
+              "label": "Build-up 90%",
+              "sec": 9
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

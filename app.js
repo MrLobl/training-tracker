@@ -16,6 +16,45 @@ const ImportFitbod = { parse(csvText) { throw new Error('Fitbod import is stage 
 const db = Object.assign({ sessions: [], current: null, settings: { sound: true } }, Storage.load());
 const save = () => Storage.save(db);
 
+// Custom exercise order per workout, stored separately from logs (key tt.order.v1).
+// Shape: { [workoutId]: [blockId, ...] }. Applied on top of plan.json for display only.
+const OrderStore = {
+  KEY: 'tt.order.v1',
+  load() { try { return JSON.parse(localStorage.getItem(this.KEY)) || {}; } catch { return {}; } },
+  save(o) { localStorage.setItem(this.KEY, JSON.stringify(o)); },
+};
+let reorderMode = false;
+
+// Blocks of a workout in the user's custom order (unknown/new blocks keep plan order at the end).
+function orderedBlocks(w) {
+  const saved = OrderStore.load()[w.id];
+  if (!Array.isArray(saved) || !saved.length) return w.blocks;
+  const byId = new Map(w.blocks.map((b) => [b.id, b]));
+  const out = [];
+  for (const id of saved) if (byId.has(id)) { out.push(byId.get(id)); byId.delete(id); }
+  for (const b of w.blocks) if (byId.has(b.id)) out.push(b);
+  return out;
+}
+function moveBlock(blockId, dir) {
+  const w = workoutById(viewWorkoutId); if (!w) return;
+  const ids = orderedBlocks(w).map((b) => b.id);
+  const i = ids.indexOf(blockId), j = i + dir;
+  if (i < 0 || j < 0 || j >= ids.length) return;
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  const all = OrderStore.load(); all[w.id] = ids; OrderStore.save(all);
+  render();
+  const el = document.querySelector(`section.card[data-block="${CSS.escape(blockId)}"]`);
+  if (el) el.scrollIntoView({ block: 'nearest' });
+}
+function reorderBar(blockId, w) {
+  if (!reorderMode) return '';
+  const ids = orderedBlocks(w).map((b) => b.id);
+  const i = ids.indexOf(blockId);
+  return `<div class="reorder"><span class="muted small">${i + 1} of ${ids.length}</span>
+    <button data-act="move" data-block="${esc(blockId)}" data-dir="-1" ${i <= 0 ? 'disabled' : ''} aria-label="Move up">↑ Up</button>
+    <button data-act="move" data-block="${esc(blockId)}" data-dir="1" ${i >= ids.length - 1 ? 'disabled' : ''} aria-label="Move down">↓ Down</button></div>`;
+}
+
 let plan = null;
 let viewWorkoutId = null;   // workout currently displayed
 let viewDate = null;        // date (local) of the day chip selected
@@ -205,8 +244,9 @@ function render() {
     html += `<div class="startbar"><button class="big" data-act="start">Start workout</button></div>`;
   }
 
-  for (const b of w.blocks) html += renderBlock(b, sess);
-  if (sess && sess.startedAt) html += `<button class="finish" data-act="finish">Finish workout</button>`;
+  if (reorderMode) html += `<div class="banner reorder-banner">Reorder mode: use ↑ Up / ↓ Down on each card. <button data-act="reorder-done">Done</button></div>`;
+  for (const b of orderedBlocks(w)) html += renderBlock(b, sess).replace('>', '>' + reorderBar(b.id, w)); // reorder controls sit inside their own card
+  if (sess && sess.startedAt && !reorderMode) html += `<button class="finish" data-act="finish">Finish workout</button>`;
   main.innerHTML = html;
   updateClock();
 }
@@ -277,7 +317,7 @@ function stepper(key, field, value, unit, step, text) {
 // The first not-done strength set in plan order (supersets go round by round).
 function nextSetKey(sess) {
   const w = workoutById(viewWorkoutId); if (!w) return null;
-  for (const b of w.blocks) {
+  for (const b of orderedBlocks(w)) {
     const exs = blockExercises(b);
     if (!exs.length) continue;
     const maxSets = Math.max(...exs.map((x) => x.sets.length));
@@ -508,6 +548,8 @@ document.addEventListener('click', (e) => {
   if (!btn) return;
   unlockAudio();
   const act = btn.dataset.act;
+  if (act === 'move') { moveBlock(btn.dataset.block, +btn.dataset.dir); return; }
+  if (act === 'reorder-done') { reorderMode = false; render(); return; }
   if (act === 'start') {
     const s = ensureSession(viewWorkoutId); if (!s) return;
     startClock(s); save(); keepAwake(true); render();
@@ -581,9 +623,10 @@ function toggleSet(key) {
 }
 function hasLaterWork(b, idx) {
   const w = workoutById(viewWorkoutId);
-  const bi = w.blocks.indexOf(b);
+  const ob = orderedBlocks(w);
+  const bi = ob.indexOf(b);
   const moreInBlock = blockExercises(b).some((x) => x.sets.length > idx + 1);
-  return moreInBlock || bi < w.blocks.length - 1;
+  return moreInBlock || bi < ob.length - 1;
 }
 function adjustSet(key, field, d) {
   const s = ensureSession(viewWorkoutId); if (!s) return;
@@ -632,6 +675,12 @@ function onMenu(a) {
   else if (a === 'export-json') exportLog('json');
   else if (a === 'export-csv') exportLog('csv');
   else if (a === 'history') { showHistory(); }
+  else if (a === 'reorder') { reorderMode = true; $('#menu').close(); render(); window.scrollTo(0, 0); }
+  else if (a === 'reset-order') {
+    const all = OrderStore.load();
+    if (viewWorkoutId && all[viewWorkoutId]) { delete all[viewWorkoutId]; OrderStore.save(all); render(); }
+    $('#menu').close();
+  }
   else if (a === 'discard') {
     if (db.current && confirm('Discard the current unfinished workout?')) { db.current = null; timer = null; save(); render(); renderTimer(); }
     $('#menu').close();

@@ -110,3 +110,11 @@ dialog h2 { margin: 0 0 10px; }
 .hitem { padding: 10px 0; border-bottom: 1px solid var(--line); }
 .rest-day { text-align: center; padding: 40px 10px; }
 .rest-day .big-num { font-size: 32px; font-weight: 800; }
+
+/* Reorder mode */
+.reorder { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin: 0 0 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.reorder button { min-height: 44px; min-width: 96px; border-radius: 12px; background: var(--card2); font-weight: 700; border: 1px solid var(--line); }
+.reorder button:disabled { opacity: .35; }
+.reorder .muted { margin-right: auto; }
+.reorder-banner { display: flex; align-items: center; gap: 10px; background: #13283d; color: var(--blue); }
+.reorder-banner button { margin-left: auto; min-height: 40px; padding: 0 16px; border-radius: 10px; background: var(--blue); color: #041a33; font-weight: 700; }

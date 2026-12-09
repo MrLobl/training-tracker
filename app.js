@@ -76,7 +76,67 @@ function fmtKg(w) { return w == null ? '' : (Math.round(w * 100) / 100).toString
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
-function workoutById(id) { return plan.workouts.find((w) => w.id === id) || null; }
+// ---------- weekly plan: plan.json "workouts" hold Week 1; plan.weeks[n].patch lists what differs in later weeks ----------
+let viewWeekRef = null; // a date inside the week being viewed (null = this week)
+function weekNumFor(d) {
+  const n = plan.weeks ? Math.floor((new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12) - new Date(plan.blockStart + 'T12:00:00')) / 604800000) + 1 : 0;
+  return n >= 1 && n <= plan.weeks.length ? n : 0;
+}
+function weekInfo(n) { return n ? plan.weeks[n - 1] : null; }
+function applyWeekPatch(base, patch) {
+  if (!patch) return base;
+  const w = JSON.parse(JSON.stringify(base));
+  if (patch.subtitle) w.subtitle = patch.subtitle;
+  for (const [key, p] of Object.entries(patch.blocks || {})) {
+    const [bid, exid] = key.split('/');
+    const bi = w.blocks.findIndex((b) => b.id === bid); if (bi < 0) continue;
+    if (p === null) { w.blocks.splice(bi, 1); continue; }
+    const b = w.blocks[bi];
+    if (p.$replace) { const { $replace, ...rest } = p; w.blocks[bi] = rest; continue; }
+    const tgt = exid ? (b.exercises || []).find((e) => e.id === exid) : b;
+    if (tgt) Object.assign(tgt, p);
+  }
+  return w;
+}
+const weekWorkoutCache = new Map();
+function workoutById(id, n) {
+  const base = plan.workouts.find((w) => w.id === id); if (!base) return null;
+  if (n == null) n = weekNumFor(viewDate || new Date());
+  const patch = n ? weekInfo(n).patch[id] : null;
+  if (!patch) return base;
+  const k = id + '|' + n;
+  if (!weekWorkoutCache.has(k)) weekWorkoutCache.set(k, applyWeekPatch(base, patch));
+  return weekWorkoutCache.get(k);
+}
+function weekMonday(n) { const d = new Date(weekInfo(n).start + 'T12:00:00'); return d; }
+function fmtWeekRange(wk) {
+  const a = new Date(wk.start + 'T12:00:00'), b = new Date(wk.end + 'T12:00:00');
+  const f = (d) => d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
+  return `${f(a)}–${f(b)}`;
+}
+function gotoWeek(refDate, keepDow) {
+  viewWeekRef = localDateStr(dateOfWeekdayInWeek(refDate, 1)) === localDateStr(dateOfWeekdayInWeek(new Date(), 1)) ? null : refDate;
+  const dow = keepDow != null ? keepDow : (viewDate || new Date()).getDay();
+  viewDate = dateOfWeekdayInWeek(refDate, dow);
+  viewWorkoutId = scheduledWorkoutId(viewDate);
+  render(); window.scrollTo(0, 0);
+}
+function weekBarHtml() {
+  const ref = viewWeekRef || new Date();
+  const n = weekNumFor(ref), wk = weekInfo(n), total = plan.weeks ? plan.weeks.length : 0;
+  const before = !n && ref < new Date(plan.blockStart + 'T12:00:00');
+  const label = wk ? `Week ${n} of ${total} · ${fmtWeekRange(wk)} · ${esc(wk.theme)}` : (before ? 'Before the 12-week block' : 'After Week 12 · re-plan due');
+  const prevOk = wk ? n > 1 : !before, nextOk = wk ? n < total : before;
+  return `<button class="wkarrow" data-wk="-1" aria-label="Previous week" ${prevOk ? '' : 'disabled'}>‹</button>
+    <button class="wklabel ${wk && wk.light ? 'light' : ''}" data-wk="list">${label}</button>
+    <button class="wkarrow" data-wk="1" aria-label="Next week" ${nextOk ? '' : 'disabled'}>›</button>
+    ${viewWeekRef ? '<button class="wkthis" data-wk="today">Today</button>' : ''}`;
+}
+function weeksListHtml() {
+  const thisN = weekNumFor(new Date()), curN = weekNumFor(viewWeekRef || new Date());
+  return plan.weeks.map((wk) => `<button class="hitem ${wk.n === curN ? 'cur' : ''}" data-wk="${wk.n}"><div><b>Week ${wk.n}</b> <span class="muted small">${fmtWeekRange(wk)} · ${esc(wk.theme)}${wk.n === thisN ? ' · this week' : ''}</span></div>
+    <div class="muted small">${esc(wk.note)}</div></button>`).join('');
+}
 
 // Which workout is scheduled on a date: weekday map + date-range overrides.
 function scheduledWorkoutId(d) {
@@ -147,7 +207,7 @@ function prefill(sess, block, ex, idx) {
   if (sess && sess.sets[key]) return sess.sets[key];
   const p = ex.sets[idx];
   const v = { weightKg: p.weightKg ?? null, reps: p.reps ?? null, durationSec: p.durationSec ?? null };
-  const last = lastLoggedSets(ex.name);
+  const last = block.fixed ? null : lastLoggedSets(ex.name); // fixed = prescribed programme loads: always use the plan
   if (last) {
     const same = last.sets.filter((x) => !!x.warmup === !!p.warmup);
     const warmBefore = ex.sets.slice(0, idx).filter((s) => s.warmup).length;
@@ -200,8 +260,9 @@ async function keepAwake(on) {
 function renderDays() {
   const today = new Date();
   const order = [1, 2, 3, 4, 5, 6, 0];
+  $('#weekbar').innerHTML = weekBarHtml();
   $('#days').innerHTML = order.map((dow) => {
-    const d = dateOfWeekdayInWeek(today, dow);
+    const d = dateOfWeekdayInWeek(viewWeekRef || today, dow);
     const sel = viewDate && localDateStr(d) === localDateStr(viewDate);
     const isToday = localDateStr(d) === localDateStr(today);
     return `<button data-dow="${dow}" class="${sel ? 'sel' : ''} ${isToday ? 'today' : ''}">${DAY_LABELS[dow]}</button>`;
@@ -225,6 +286,8 @@ function render() {
   $('#wsub').textContent = w.subtitle || '';
 
   let html = '';
+  const wk = weekInfo(weekNumFor(viewDate));
+  if (wk && wk.note && !sess) html += `<div class="weeknote ${wk.light ? 'light' : ''}"><b>Week ${wk.n} · ${esc(wk.theme)}</b> ${esc(wk.note)}</div>`;
   if (db.current && !currentFor(w.id)) {
     html += `<div class="banner">Unfinished ${esc(db.current.workoutTitle)} (${esc(db.current.date)}) is still open. Use ⋯ → Discard to clear it.</div>`;
   }
@@ -521,13 +584,27 @@ function renderTimer() {
     <div class="prog"><i style="width:${(prog * 100).toFixed(1)}%"></i></div><div class="tbtns">${btns}</div>`;
 }
 function flash() { const el = $('#timer'); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
-function findBlock(id) { for (const w of plan.workouts) { const b = w.blocks.find((x) => x.id === id); if (b) return b; } return null; }
+function findBlock(id) { for (const w of [workoutById(viewWorkoutId), ...plan.workouts]) { if (!w) continue; const b = w.blocks.find((x) => x.id === id); if (b) return b; } return null; }
 
 // ---------- actions ----------
 document.addEventListener('click', (e) => {
+  const wkBtn = e.target.closest('[data-wk]');
+  if (wkBtn) {
+    const v = wkBtn.dataset.wk;
+    if (v === 'list') { $('#weeklist').innerHTML = weeksListHtml(); $('#weeks').showModal(); }
+    else if (v === 'today') { viewWeekRef = null; viewDate = new Date(); viewWorkoutId = scheduledWorkoutId(viewDate); render(); window.scrollTo(0, 0); }
+    else if (v === '-1' || v === '1') {
+      const cur = weekNumFor(viewWeekRef || new Date()), total = plan.weeks.length;
+      const target = cur ? cur + +v : (+v === 1 ? 1 : total);
+      if (target >= 1 && target <= total) gotoWeek(weekMonday(target));
+    }
+    else { $('#weeks').close(); gotoWeek(weekMonday(+v)); }
+    return;
+  }
+  if (e.target.closest('[data-menu="close-weeks"]')) { $('#weeks').close(); return; }
   const dayBtn = e.target.closest('#days button');
   if (dayBtn) {
-    viewDate = dateOfWeekdayInWeek(new Date(), +dayBtn.dataset.dow);
+    viewDate = dateOfWeekdayInWeek(viewWeekRef || new Date(), +dayBtn.dataset.dow);
     viewWorkoutId = scheduledWorkoutId(viewDate);
     render(); window.scrollTo(0, 0); return;
   }
@@ -642,6 +719,7 @@ function finishSession() {
   timer = null;
   save(); keepAwake(false); render(); renderTimer();
   window.scrollTo(0, 0);
+  if (typeof syncRun === 'function') syncRun(false);
 }
 
 function onTimerAction(a) {
@@ -668,6 +746,7 @@ function onMenu(a) {
   else if (a === 'copy-all') copyLog('all');
   else if (a === 'export-csv') exportLog('csv');
   else if (a === 'history') { showHistory(); }
+  else if (a === 'sync') { openSync(); }
   else if (a === 'load-fitbod') { loadPrebuiltFitbod(); }
   else if (a === 'import-fitbod') { $('#menu').close(); $('#fitbodfile').value = ''; $('#fitbodfile').click(); }
   else if (a === 'reorder') { reorderMode = true; $('#menu').close(); render(); window.scrollTo(0, 0); }
@@ -1125,6 +1204,101 @@ function lastLoggedSets(exerciseName) {
   return cands[0];
 }
 
+// ---------- Cloud sync: finished sessions -> private GitHub repo (token stays in this phone's localStorage: tt.sync.v1) ----------
+// One new file per finished session (sessions/<date>_<workout>_<id>.json), created via the GitHub contents API. Never overwrites.
+// Offline-safe: anything not yet sent stays queued (derived from db.sessions minus the "sent" list) and is retried when the app
+// opens, when the phone comes back online, and every minute while the app is open.
+const SYNC_REPO = 'MrLobl/training-logs';
+const SyncStore = {
+  KEY: 'tt.sync.v1',
+  load() { try { return JSON.parse(localStorage.getItem(this.KEY)) || {}; } catch { return {}; } },
+  save(o) { localStorage.setItem(this.KEY, JSON.stringify(o)); },
+};
+let syncBusy = false;
+function syncPending() { const sent = SyncStore.load().sent || {}; return db.sessions.filter((s) => s.endedAt && !sent[s.id]); }
+function syncPath(s) { return `sessions/${s.date}_${String(s.workoutId || 'workout').replace(/[^\w-]/g, '')}_${s.id}.json`; }
+function toB64(str) {
+  const bytes = new TextEncoder().encode(str); let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+function syncPayload(s, rows) {
+  return { app: 'training-tracker', schemaVersion: 1, exportedAt: isoLocal(Date.now()), sessions: [s], rows };
+}
+function syncStatusText() {
+  const st = SyncStore.load();
+  if (!st.token) return { text: 'Not set up. Nothing is sent until you add a token.', err: false, short: '' };
+  const n = syncPending().length;
+  const sent = Object.keys(st.sent || {}).length;
+  if (st.lastErr) return { text: `${st.lastErr} (${n} waiting, ${sent} sent)`, err: true, short: '⚠ ' + n + ' waiting' };
+  const last = st.lastOk ? ` · last sent ${st.lastOk.slice(0, 16).replace('T', ' ')}` : '';
+  return { text: `On · ${sent} sent · ${n} waiting${last}`, err: false, short: n ? `${n} waiting` : 'on' };
+}
+function renderSyncUI() {
+  const t = syncStatusText();
+  const el = $('#syncstatus'); if (el) { el.textContent = t.text; el.classList.toggle('err', t.err); }
+  const m = $('#syncstate'); if (m) m.textContent = t.short;
+}
+async function syncRun(manual) {
+  const st0 = SyncStore.load();
+  if (!st0.token || syncBusy) return;
+  if (st0.blocked && !manual) return;
+  syncBusy = true;
+  try {
+    const pending = syncPending();
+    if (!pending.length) { if (manual) toast('Nothing waiting. All sent'); return; }
+    const byId = {}; for (const r of exportRows()) (byId[r.session_id] ||= []).push(r);
+    let ok = 0;
+    for (const s of pending) {
+      const st = SyncStore.load();
+      const repo = st.repo || SYNC_REPO;
+      const path = syncPath(s);
+      let res;
+      try {
+        res = await fetch(`https://api.github.com/repos/${repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}`, {
+          method: 'PUT',
+          headers: { Authorization: `Bearer ${st.token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: `session ${s.date} ${s.workoutTitle || s.workoutId}`, content: toB64(JSON.stringify(syncPayload(s, byId[s.id] || []))) }),
+        });
+      } catch { break; } // offline: keep the queue, retry later (no error shown)
+      const cur = SyncStore.load();
+      if (res.status === 200 || res.status === 201 || res.status === 422) { // 422 = file already exists = already sent
+        cur.sent = cur.sent || {}; cur.sent[s.id] = isoLocal(Date.now()); cur.lastOk = isoLocal(Date.now()); cur.lastErr = ''; cur.blocked = false; SyncStore.save(cur); ok++;
+      } else if (res.status === 401) { cur.lastErr = 'GitHub rejected the token (wrong or expired). Make a new one.'; cur.blocked = true; SyncStore.save(cur); break; }
+      else if (res.status === 403 || res.status === 404) { cur.lastErr = res.status === 404 ? 'Repo not found, or the token has no access to it.' : 'GitHub refused it: the token needs Contents: read and write on training-logs (or it is rate-limited).'; cur.blocked = true; SyncStore.save(cur); break; }
+      else { break; } // 409/5xx etc: transient, retry later
+    }
+    if (manual) { const left = syncPending().length; toast(ok ? `Sent ${ok} workout${ok > 1 ? 's' : ''}${left ? `, ${left} waiting` : ''}` : (SyncStore.load().lastErr ? 'Sync problem, see Cloud sync' : 'Could not reach GitHub, will retry')); }
+  } finally { syncBusy = false; renderSyncUI(); }
+}
+function openSync() {
+  const st = SyncStore.load();
+  $('#menu').close();
+  $('#synctoken').value = ''; $('#synctoken').placeholder = st.token ? 'Token saved (hidden). Paste a new one to replace it.' : 'github_pat_…';
+  $('#syncrepo').value = st.repo || SYNC_REPO;
+  renderSyncUI();
+  $('#sync').showModal();
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-sync]'); if (!b) return;
+  const a = b.dataset.sync;
+  if (a === 'close') $('#sync').close();
+  else if (a === 'remove') { const st = SyncStore.load(); delete st.token; st.blocked = false; st.lastErr = ''; SyncStore.save(st); renderSyncUI(); toast('Token removed from this phone'); }
+  else if (a === 'save' || a === 'now') {
+    const st = SyncStore.load();
+    const tok = $('#synctoken').value.trim(), repo = $('#syncrepo').value.trim();
+    if (a === 'save') {
+      if (tok) st.token = tok;
+      if (repo) st.repo = repo;
+      if (!st.token) { toast('Paste the token first'); return; }
+      st.blocked = false; st.lastErr = ''; SyncStore.save(st); $('#synctoken').value = '';
+    } else { st.blocked = false; SyncStore.save(st); }
+    syncRun(true);
+  }
+});
+window.addEventListener('online', () => syncRun(false));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncRun(false); });
+
 // ---------- boot ----------
 async function boot() {
   const res = await fetch('plan.json', { cache: 'no-cache' });
@@ -1134,6 +1308,7 @@ async function boot() {
   viewDate = today;
   viewWorkoutId = scheduledWorkoutId(today);
   render();
+  renderSyncUI(); syncRun(false); setInterval(() => syncRun(false), 60000);
   setInterval(() => { updateClock(); renderTimer(); }, 250);
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     navigator.serviceWorker.register('sw.js').catch(() => {});

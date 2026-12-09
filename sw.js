@@ -1,5 +1,5 @@
 // Offline cache. Bump VERSION when app files change.
-const VERSION = 'tt-v5';
+const VERSION = 'tt-v6';
 const SHELL = ['./', './index.html', './styles.css', './app.js', './plan.json', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
   './fitbod-history.json'];

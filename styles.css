@@ -139,3 +139,21 @@ dialog.big-dialog:not([open]) { display: none; }
 .hset { padding: 3px 0; font-variant-numeric: tabular-nums; }
 .hset.wu { color: var(--blue); }
 .plantag { font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--accent); color: var(--accent-ink); vertical-align: middle; }
+
+/* Week bar, week note, sync */
+.weekbar { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; }
+.weekbar button { min-height: 40px; border-radius: 12px; background: var(--card2); border: 1px solid var(--line); font-weight: 700; }
+.wkarrow { width: 44px; font-size: 22px; }
+.wkarrow:disabled { opacity: .3; }
+.wklabel { flex: 1; font-size: 13px; padding: 0 8px; }
+.wklabel.light { color: var(--accent); }
+.wkthis { padding: 0 12px; color: var(--blue); }
+.weeknote { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; margin: 0 0 12px; font-size: 13px; color: var(--muted); }
+.weeknote b { color: var(--text); display: block; margin-bottom: 2px; }
+.weeknote.light b { color: var(--accent); }
+#weeklist .hitem { display: block; width: 100%; text-align: left; }
+#weeklist .hitem.cur { background: var(--card2); border-radius: 12px; padding-left: 8px; }
+dialog#sync input { display: block; width: 100%; box-sizing: border-box; margin: 4px 0 12px; min-height: 44px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card2); color: var(--text); font-size: 16px; }
+.syncstatus { margin: 8px 0 12px; padding: 10px 12px; border-radius: 12px; background: var(--card2); font-size: 14px; }
+.syncstatus.err { color: #ff8a80; }
+.menulist button.primary { background: var(--accent); color: var(--accent-ink); }

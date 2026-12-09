@@ -24,6 +24,7 @@ const OrderStore = {
   save(o) { localStorage.setItem(this.KEY, JSON.stringify(o)); },
 };
 let reorderMode = false;
+const REPLACED_BLOCKS = { hlr: 'fl-neg' }; // Hanging Leg Raise -> Inverted hang → front lever negative (9 Dec 2026)
 
 // Blocks of a workout in the user's custom order (unknown/new blocks keep plan order at the end).
 function orderedBlocks(w) {
@@ -31,7 +32,8 @@ function orderedBlocks(w) {
   if (!Array.isArray(saved) || !saved.length) return w.blocks;
   const byId = new Map(w.blocks.map((b) => [b.id, b]));
   const out = [];
-  for (const id of saved) if (byId.has(id)) { out.push(byId.get(id)); byId.delete(id); }
+  // A replaced exercise keeps its old spot in a saved order (old block id -> new block id).
+  for (const raw of saved) { const id = REPLACED_BLOCKS[raw] || raw; if (byId.has(id)) { out.push(byId.get(id)); byId.delete(id); } }
   for (const b of w.blocks) if (byId.has(b.id)) out.push(b);
   return out;
 }

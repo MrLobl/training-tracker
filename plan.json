@@ -359,21 +359,25 @@
         },
         {
           "type": "strength",
-          "id": "hlr",
-          "name": "Hanging Leg Raise",
+          "id": "fl-neg",
+          "name": "Inverted hang → front lever negative",
           "bodyweight": true,
           "restSec": 45,
           "sets": [
             {
-              "reps": 10
+              "reps": 2,
+              "repsMax": 3
             },
             {
-              "reps": 10
+              "reps": 2,
+              "repsMax": 3
             },
             {
-              "reps": 10
+              "reps": 2,
+              "repsMax": 3
             }
-          ]
+          ],
+          "note": "Slow ~5 s negative, straight arms, shoulders pulled down. Pause where your body is horizontal when ready."
         }
       ]
     },
@@ -525,7 +529,7 @@
         {
           "type": "superset",
           "id": "ss-calf-hlr",
-          "name": "Superset: Calf Press + Hanging Leg Raise",
+          "name": "Superset: Calf Press + Inverted hang → front lever negative",
           "exercises": [
             {
               "id": "calf-press",
@@ -546,20 +550,24 @@
               ]
             },
             {
-              "id": "hlr",
-              "name": "Hanging Leg Raise",
+              "id": "fl-neg",
+              "name": "Inverted hang → front lever negative",
               "bodyweight": true,
               "sets": [
                 {
-                  "reps": 10
+                  "reps": 2,
+                  "repsMax": 3
                 },
                 {
-                  "reps": 10
+                  "reps": 2,
+                  "repsMax": 3
                 },
                 {
-                  "reps": 10
+                  "reps": 2,
+                  "repsMax": 3
                 }
-              ]
+              ],
+              "note": "Slow ~5 s negative, straight arms, shoulders pulled down. Pause where your body is horizontal when ready."
             }
           ]
         }
@@ -932,20 +940,24 @@
         },
         {
           "type": "strength",
-          "id": "hlr",
-          "name": "Hanging Leg Raise",
+          "id": "fl-neg",
+          "name": "Inverted hang → front lever negative",
           "bodyweight": true,
           "sets": [
             {
-              "reps": 10
+              "reps": 2,
+              "repsMax": 3
             },
             {
-              "reps": 10
+              "reps": 2,
+              "repsMax": 3
             },
             {
-              "reps": 10
+              "reps": 2,
+              "repsMax": 3
             }
-          ]
+          ],
+          "note": "Slow ~5 s negative, straight arms, shoulders pulled down. Pause where your body is horizontal when ready."
         },
         {
           "type": "strength",

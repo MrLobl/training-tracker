@@ -1,7 +1,8 @@
 // Offline cache. Bump VERSION when app files change.
-const VERSION = 'tt-v4';
+const VERSION = 'tt-v5';
 const SHELL = ['./', './index.html', './styles.css', './app.js', './plan.json', './manifest.webmanifest',
-  './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
+  './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
+  './fitbod-history.json'];
 
 self.addEventListener('install', (e) => {
   // No skipWaiting: a new version waits until the app is fully closed, so an open session is never interrupted.

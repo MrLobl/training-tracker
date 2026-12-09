@@ -43,6 +43,8 @@
       <button data-menu="export-json">Export log (JSON as .txt)</button>
       <button data-menu="export-csv">Export log (CSV)</button>
       <button data-menu="history">History</button>
+      <button data-menu="load-fitbod">Load my Fitbod history</button>
+      <button data-menu="import-fitbod">Import Fitbod CSV</button>
       <button data-menu="reorder">Reorder exercises</button>
       <button data-menu="reset-order">Reset order</button>
       <button data-menu="sound">Sound: <span id="soundstate">on</span></button>
@@ -52,7 +54,12 @@
     <p class="muted small">Add to Home Screen (Share → Add to Home Screen) to use it like an app, offline too.</p>
   </dialog>
 
-  <dialog id="history"><h2>History</h2><div id="historylist"></div><button data-menu="close-history">Close</button></dialog>
+  <dialog id="history" class="big-dialog">
+    <div class="dlg-head"><h2 id="historytitle">History</h2><button data-menu="close-history" class="iconbtn" aria-label="Close">✕</button></div>
+    <div id="historytabs" class="tabs"><button data-htab="sessions" class="sel">Sessions</button><button data-htab="exercises">Exercises</button></div>
+    <div id="historylist"></div>
+  </dialog>
+  <input type="file" id="fitbodfile" accept=".csv,text/csv" hidden>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 

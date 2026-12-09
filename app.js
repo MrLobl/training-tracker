@@ -10,8 +10,6 @@ const Storage = {
   },
   save(data) { localStorage.setItem(this.KEY, JSON.stringify(data)); },
 };
-// Stage 2: parse a Fitbod export CSV and merge into db.sessions / prefill.
-const ImportFitbod = { parse(csvText) { throw new Error('Fitbod import is stage 2'); } };
 
 const db = Object.assign({ sessions: [], current: null, settings: { sound: true } }, Storage.load());
 const save = () => Storage.save(db);
@@ -134,15 +132,6 @@ function sessionElapsedSec(s) {
 }
 
 // All logged strength sets for an exercise across finished sessions, newest first.
-function lastLoggedSets(exerciseName) {
-  for (let i = db.sessions.length - 1; i >= 0; i--) {
-    const sess = db.sessions[i];
-    const sets = Object.values(sess.sets).filter((x) => x.exercise === exerciseName && x.doneAt)
-      .sort((a, b) => a.idx - b.idx);
-    if (sets.length) return { date: sess.date, sets };
-  }
-  return null;
-}
 
 // Exercises inside a block (strength block = one exercise; superset = several).
 function blockExercises(block) {
@@ -679,6 +668,8 @@ function onMenu(a) {
   else if (a === 'copy-all') copyLog('all');
   else if (a === 'export-csv') exportLog('csv');
   else if (a === 'history') { showHistory(); }
+  else if (a === 'load-fitbod') { loadPrebuiltFitbod(); }
+  else if (a === 'import-fitbod') { $('#menu').close(); $('#fitbodfile').value = ''; $('#fitbodfile').click(); }
   else if (a === 'reorder') { reorderMode = true; $('#menu').close(); render(); window.scrollTo(0, 0); }
   else if (a === 'reset-order') {
     const all = OrderStore.load();
@@ -810,14 +801,328 @@ async function copyLog(which) {
   toast(ok ? 'Copied, paste it into the chat' : 'Copy failed. Use Export log instead');
 }
 
+let historyTab = 'sessions';
+let historyDetail = null; // { type: 'session'|'exercise', id }
+const HISTORY_PAGE = 40;
+let historyLimit = HISTORY_PAGE;
+
+function fmtDayLabel(ds) {
+  const [y, m, d] = ds.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+function hhmm(iso) { return iso ? iso.slice(11, 16) : ''; }
+function fmtHistSet(x) {
+  const parts = [];
+  if (x.weightKg) parts.push(`${fmtKg(x.weightKg)} kg`);
+  if (x.reps) parts.push(`${x.reps} reps`);
+  if (x.durationSec) parts.push(fmtClock(x.durationSec));
+  if (x.distanceM) parts.push(`${x.distanceM >= 1000 ? (x.distanceM / 1000).toFixed(2) + ' km' : x.distanceM + ' m'}`);
+  return (parts.join(' × ') || '–') + (x.warmup ? ' (warm-up)' : '') + (x.note ? ` · ${x.note}` : '');
+}
+// Epley estimated 1RM.
+function e1rm(kg, reps) { return kg && reps ? kg * (1 + reps / 30) : 0; }
+
 function showHistory() {
   $('#menu').close();
-  const list = [...db.sessions].reverse();
-  $('#historylist').innerHTML = list.length ? list.map((s) => {
-    const n = Object.values(s.sets).filter((x) => x.doneAt && !x.warmup).length;
-    return `<div class="hitem"><b>${esc(s.workoutTitle)}</b> · ${esc(s.date)}<div class="muted small">${fmtClock(sessionElapsedSec(s))} · ${n} work sets · ${(s.startedAt || '').slice(11, 16)}–${(s.endedAt || '').slice(11, 16)}</div></div>`;
-  }).join('') : '<p class="muted">No finished workouts yet.</p>';
+  historyDetail = null; historyLimit = HISTORY_PAGE;
+  renderHistory();
   $('#history').showModal();
+}
+function renderHistory() {
+  const list = $('#historylist');
+  const tabs = $('#historytabs');
+  if (historyDetail) { tabs.classList.add('hidden'); list.innerHTML = historyDetail.type === 'session' ? sessionDetailHtml(historyDetail.id) : exerciseDetailHtml(historyDetail.id); return; }
+  tabs.classList.remove('hidden');
+  tabs.querySelectorAll('button').forEach((b) => b.classList.toggle('sel', b.dataset.htab === historyTab));
+  list.innerHTML = historyTab === 'sessions' ? sessionsListHtml() : exercisesListHtml();
+}
+function sessionsListHtml() {
+  const all = combinedHistory().reverse();
+  if (!all.length) return '<p class="muted">No history yet. Use ⋯ → Load my Fitbod history.</p>';
+  const fb = fitbodSessions();
+  const head = `<p class="muted small">${all.length} sessions${fb.length ? ` · ${fb.length} from Fitbod` : ''}</p>`;
+  const items = all.slice(0, historyLimit).map((s) => {
+    const work = s.sets.filter((x) => !x.warmup).length;
+    const exs = [...new Set(s.sets.map((x) => x.exercise))];
+    const title = s.source === 'app' ? s.title + (s.unfinished ? ' (open)' : '') : 'Fitbod';
+    return `<button class="hitem" data-hsession="${esc(s.id)}"><div><b>${esc(fmtDayLabel(s.date))}</b> <span class="muted small">${esc(title)} · ${hhmm(s.start)}${s.end && s.end !== s.start ? '–' + hhmm(s.end) : ''}</span></div>
+      <div class="muted small">${work} sets · ${esc(exs.slice(0, 4).join(', '))}${exs.length > 4 ? ` +${exs.length - 4}` : ''}</div></button>`;
+  }).join('');
+  return head + items + (all.length > historyLimit ? '<button class="hitem more" data-hmore>Show more</button>' : '');
+}
+function sessionDetailHtml(id) {
+  const s = combinedHistory().find((x) => x.id === id);
+  if (!s) return '';
+  const groups = [];
+  for (const x of s.sets) {
+    const g = groups[groups.length - 1];
+    if (g && g.name === x.exercise) g.sets.push(x); else groups.push({ name: x.exercise, sets: [x] });
+  }
+  return `<button class="back" data-hback>‹ All sessions</button>
+    <h3>${esc(fmtDayLabel(s.date))}</h3><div class="muted small">${s.source === 'app' ? esc(s.title) : 'Fitbod'} · ${hhmm(s.start)}${s.end && s.end !== s.start ? '–' + hhmm(s.end) : ''}</div>
+    ${groups.map((g) => `<div class="hgroup"><button class="hname" data-hexercise="${esc(planNameForFitbod(g.name))}">${esc(g.name)}</button>
+      ${g.sets.map((x) => `<div class="hset ${x.warmup ? 'wu' : ''}">${esc(fmtHistSet(x))}</div>`).join('')}</div>`).join('')}`;
+}
+// Per-exercise summary across combined history.
+function exerciseSummaries() {
+  const map = new Map();
+  for (const s of combinedHistory()) {
+    for (const x of s.sets) {
+      const name = planNameForFitbod(x.exercise);
+      let e = map.get(name);
+      if (!e) { e = { name, sessions: new Map(), best: null, bestE: 0 }; map.set(name, e); }
+      if (!e.sessions.has(s.id)) e.sessions.set(s.id, { date: s.date, sets: [] });
+      e.sessions.get(s.id).sets.push(x);
+      if (!x.warmup && x.weightKg && x.reps) {
+        const e1 = e1rm(x.weightKg, x.reps);
+        if (e1 > e.bestE) { e.bestE = e1; e.best = x; }
+      }
+    }
+  }
+  return map;
+}
+function exercisesListHtml() {
+  const map = exerciseSummaries();
+  const planNames = new Set();
+  if (plan) for (const w of plan.workouts) for (const b of w.blocks) for (const ex of blockExercises(b)) planNames.add(ex.name);
+  const arr = [...map.values()].sort((a, b) => (planNames.has(b.name) - planNames.has(a.name)) || b.sessions.size - a.sessions.size || a.name.localeCompare(b.name));
+  if (!arr.length) return '<p class="muted">No exercises logged yet.</p>';
+  return arr.map((e) => {
+    const last = [...e.sessions.values()].pop();
+    return `<button class="hitem" data-hexercise="${esc(e.name)}"><div><b>${esc(e.name)}</b>${planNames.has(e.name) ? ' <span class="plantag">plan</span>' : ''}</div>
+      <div class="muted small">${e.sessions.size} sessions · last ${esc(fmtShortDate(last.date))}${e.best ? ` · best ${fmtKg(e.best.weightKg)}×${e.best.reps} (e1RM ${Math.round(e.bestE)})` : ''}</div></button>`;
+  }).join('');
+}
+function exerciseDetailHtml(name) {
+  const e = exerciseSummaries().get(name);
+  if (!e) return '';
+  const sess = [...e.sessions.values()].reverse();
+  return `<button class="back" data-hback>‹ All exercises</button><h3>${esc(name)}</h3>
+    <div class="muted small">${sess.length} sessions${e.best ? ` · best set ${fmtKg(e.best.weightKg)} kg × ${e.best.reps} · estimated 1RM ${Math.round(e.bestE)} kg` : ''}</div>
+    ${sess.slice(0, historyLimit).map((x) => `<div class="hgroup"><div class="hdate">${esc(fmtDayLabel(x.date))}</div>
+      ${x.sets.map((st) => `<div class="hset ${st.warmup ? 'wu' : ''}">${esc(fmtHistSet(st))}</div>`).join('')}</div>`).join('')}
+    ${sess.length > historyLimit ? '<button class="hitem more" data-hmore>Show more</button>' : ''}`;
+}
+
+// History dialog navigation
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-htab],[data-hsession],[data-hexercise],[data-hback],[data-hmore]');
+  if (!t || !t.closest('#history')) return;
+  const d = t.dataset;
+  if ('htab' in d) { historyTab = d.htab; historyLimit = HISTORY_PAGE; }
+  else if ('hsession' in d) historyDetail = { type: 'session', id: d.hsession };
+  else if ('hexercise' in d) { historyDetail = { type: 'exercise', id: d.hexercise }; historyLimit = HISTORY_PAGE; }
+  else if ('hback' in d) historyDetail = null;
+  else if ('hmore' in d) historyLimit += HISTORY_PAGE * 2;
+  renderHistory();
+  $('#historylist').scrollTop = 0;
+});
+$('#fitbodfile').addEventListener('change', (e) => { const f = e.target.files && e.target.files[0]; if (f) importFitbodFile(f); });
+
+// ---------- Fitbod history import (separate key tt.fitbod.v1; tt.v1 app logs untouched) ----------
+// Compact format (same as fitbod-history.json):
+//   exercises[], notes[], sessions[{ id: first UTC instant, start/end: Sydney ISO,
+//   sets: [exerciseIdx, reps, weightKg, durationS, distanceM, warmup, noteIdx(-1), dupIdx, tOffsetS(null = same as previous set)] }]
+// Idempotent: sets are keyed by (UTC time, exercise, values, dupIdx), so re-importing the same or a newer export adds only new sets.
+const FitbodStore = {
+  KEY: 'tt.fitbod.v1',
+  load() { try { return JSON.parse(localStorage.getItem(this.KEY)) || null; } catch { return null; } },
+  save(d) { localStorage.setItem(this.KEY, JSON.stringify(d)); },
+};
+// Fitbod exercise name -> plan exercise name, only where they clearly match. Edit here to add/remove mappings.
+const FITBOD_NAME_MAP = {
+  // 'Fitbod name': 'Plan name',
+};
+const FITBOD_GAP_H = 3; // new session when consecutive sets are more than 3 h apart
+
+function sydParts(ms) {
+  const f = new Intl.DateTimeFormat('en-CA', { timeZone: 'Australia/Sydney', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', timeZoneName: 'longOffset' });
+  const p = {}; for (const x of f.formatToParts(new Date(ms))) p[x.type] = x.value;
+  const off = (p.timeZoneName || 'GMT+10').replace('GMT', '') || '+10:00';
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}:${p.second}${off.length === 3 ? off + ':00' : off}`;
+}
+
+// Expand compact sessions into flat set records with absolute UTC ms.
+function fitbodExpand(data) {
+  const out = [];
+  if (!data || !Array.isArray(data.sessions)) return out;
+  for (const s of data.sessions) {
+    const t0 = Date.parse(s.id);
+    let prev = t0;
+    for (const x of s.sets) {
+      const t = x[8] == null ? prev : t0 + x[8] * 1000;
+      prev = t;
+      out.push({ t, ex: data.exercises[x[0]], reps: x[1], kg: x[2], dur: x[3], dist: x[4], wu: x[5] ? 1 : 0,
+        note: x[6] >= 0 ? data.notes[x[6]] : '', dup: x[7] || 0 });
+    }
+  }
+  return out;
+}
+function fitbodKey(r) { return [r.t, r.ex, r.reps, r.kg, r.dur, r.dist, r.wu, r.note, r.dup].join('|'); }
+
+// Minimal CSV parser (handles quoted fields).
+function parseCSV(text) {
+  const rows = []; let row = [], cur = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c;
+    } else if (c === '"') q = true;
+    else if (c === ',') { row.push(cur); cur = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(cur); cur = '';
+      if (row.some((v) => v !== '')) rows.push(row);
+      row = [];
+    } else cur += c;
+  }
+  if (cur !== '' || row.length) { row.push(cur); if (row.some((v) => v !== '')) rows.push(row); }
+  return rows;
+}
+function parseFitbodDate(s) {
+  // "2026-12-04 02:33:52 +0000"
+  const m = s.trim().match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})\s*([+-]\d{2}):?(\d{2})$/);
+  if (!m) return NaN;
+  return Date.parse(`${m[1]}T${m[2]}${m[3]}:${m[4]}`);
+}
+const numOr0 = (s) => { const v = parseFloat(String(s).trim()); return Number.isFinite(v) ? Math.round(v * 100) / 100 : 0; };
+
+// Parse a Fitbod CSV export into flat set records (dupIdx = occurrence among identical rows at the same timestamp).
+function parseFitbodCSV(text) {
+  const rows = parseCSV(text.replace(/^\uFEFF/, ''));
+  if (!rows.length) throw new Error('Empty file');
+  const head = rows[0].map((h) => h.trim());
+  const col = (n) => head.indexOf(n);
+  const cD = col('Date'), cE = col('Exercise');
+  if (cD < 0 || cE < 0) throw new Error('Not a Fitbod export (no Date/Exercise columns)');
+  const cR = col('Reps'), cW = col('Weight(kg)'), cDu = col('Duration(s)'), cDi = col('Distance(m)'), cWu = col('isWarmup'), cN = col('Note');
+  const recs = [];
+  rows.slice(1).forEach((r, i) => {
+    const t = parseFitbodDate(r[cD] || '');
+    if (!Number.isFinite(t)) return;
+    recs.push({ t, order: i, ex: (r[cE] || '').trim(), reps: cR >= 0 ? numOr0(r[cR]) : 0, kg: cW >= 0 ? numOr0(r[cW]) : 0,
+      dur: cDu >= 0 ? numOr0(r[cDu]) : 0, dist: cDi >= 0 ? numOr0(r[cDi]) : 0,
+      wu: cWu >= 0 && (r[cWu] || '').trim().toLowerCase() === 'true' ? 1 : 0, note: cN >= 0 ? (r[cN] || '').trim() : '' });
+  });
+  recs.sort((a, b) => a.t - b.t || a.order - b.order);
+  const seen = new Map();
+  for (const r of recs) {
+    const k = [r.t, r.ex, r.reps, r.kg, r.dur, r.dist, r.wu, r.note].join('|');
+    r.dup = seen.get(k) || 0; seen.set(k, r.dup + 1);
+  }
+  return recs;
+}
+
+// Merge new records into stored Fitbod history; regroup sessions by the 3 h gap. Returns counts.
+function mergeFitbod(newRecs) {
+  const stored = FitbodStore.load();
+  const have = new Map();
+  for (const r of fitbodExpand(stored)) have.set(fitbodKey(r), r);
+  let added = 0;
+  for (const r of newRecs) { const k = fitbodKey(r); if (!have.has(k)) { have.set(k, r); added++; } }
+  const all = [...have.values()].sort((a, b) => a.t - b.t);
+  const exercises = [], notes = [];
+  const idx = (lst, v) => { let i = lst.indexOf(v); if (i < 0) { lst.push(v); i = lst.length - 1; } return i; };
+  const sessions = []; let cur = null, prevT = null;
+  for (const r of all) {
+    if (!cur || r.t - cur._last > FITBOD_GAP_H * 3600e3) {
+      cur = { _t0: r.t, _last: r.t, sets: [] }; sessions.push(cur); prevT = null;
+    }
+    cur._last = r.t;
+    const off = r.t === prevT ? null : Math.round((r.t - cur._t0) / 1000);
+    prevT = r.t;
+    cur.sets.push([idx(exercises, r.ex), r.reps, r.kg, r.dur, r.dist, r.wu, r.note ? idx(notes, r.note) : -1, r.dup, off]);
+  }
+  const data = {
+    format: 'fitbod-history', version: 1, timezone: 'Australia/Sydney', sessionGapHours: FITBOD_GAP_H,
+    exercises, notes,
+    sessions: sessions.map((s) => ({ id: new Date(s._t0).toISOString().replace('.000Z', 'Z'), start: sydParts(s._t0), end: sydParts(s._last), sets: s.sets })),
+  };
+  FitbodStore.save(data);
+  fitbodCache = null;
+  return { added, total: all.length, sessions: sessions.length };
+}
+
+// Decoded view of stored Fitbod history (cached).
+let fitbodCache = null;
+function fitbodSessions() {
+  if (fitbodCache) return fitbodCache;
+  const data = FitbodStore.load();
+  const out = [];
+  if (data) for (const s of data.sessions) {
+    const t0 = Date.parse(s.id); let prev = t0;
+    const sets = s.sets.map((x) => {
+      const t = x[8] == null ? prev : t0 + x[8] * 1000; prev = t;
+      return { t, exercise: data.exercises[x[0]], reps: x[1] || null, weightKg: x[2] || null, durationSec: x[3] || null,
+        distanceM: x[4] || null, warmup: !!x[5], note: x[6] >= 0 ? data.notes[x[6]] : '' };
+    });
+    out.push({ source: 'fitbod', id: 'fitbod:' + s.id, date: s.start.slice(0, 10), start: s.start, end: s.end, sets });
+  }
+  fitbodCache = out;
+  return out;
+}
+
+async function loadPrebuiltFitbod() {
+  $('#menu').close();
+  try {
+    const res = await fetch('fitbod-history.json');
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    const r = mergeFitbod(fitbodExpand(data));
+    toast(r.added ? `Loaded ${r.added} Fitbod sets (${r.sessions} sessions)` : `Fitbod history already loaded (${r.sessions} sessions)`);
+    render();
+  } catch (e) { toast('Could not load Fitbod history (offline?)'); }
+}
+async function importFitbodFile(file) {
+  try {
+    const text = await file.text();
+    const recs = parseFitbodCSV(text);
+    const r = mergeFitbod(recs);
+    toast(r.added ? `Imported ${r.added} new Fitbod sets (${r.sessions} sessions)` : `No new sets. Already imported (${r.sessions} sessions)`);
+    render();
+  } catch (e) { toast('Import failed: ' + e.message); }
+}
+
+// ---------- combined history (app sessions + Fitbod) ----------
+function appHistorySessions() {
+  return allSessions().map((s) => {
+    const sets = Object.values(s.sets).filter((x) => x.doneAt).map((x) => ({
+      t: Date.parse(x.doneAt), exercise: x.exercise, reps: x.reps ?? null, weightKg: x.weightKg ?? null,
+      durationSec: x.durationSec ?? null, distanceM: null, warmup: !!x.warmup, note: x.note || '', idx: x.idx }));
+    sets.sort((a, b) => a.t - b.t);
+    return { source: 'app', id: 'app:' + s.id, title: s.workoutTitle, date: s.date, start: s.startedAt, end: s.endedAt, unfinished: !!s.unfinished, sets };
+  });
+}
+function combinedHistory() {
+  return [...appHistorySessions(), ...fitbodSessions()].sort((a, b) => (a.start || a.date).localeCompare(b.start || b.date));
+}
+// Fitbod names that count as this plan exercise (identity + mapping).
+function fitbodNamesFor(planName) {
+  const names = [planName];
+  for (const [f, p] of Object.entries(FITBOD_NAME_MAP)) if (p === planName) names.push(f);
+  return names;
+}
+function planNameForFitbod(fitbodName) { return FITBOD_NAME_MAP[fitbodName] || fitbodName; }
+
+// Override: include Fitbod history in "Last (...)" and prefill.
+function lastLoggedSets(exerciseName) {
+  const cands = [];
+  const appS = appHistorySessions().filter((x) => !x.unfinished).reverse();
+  for (const sess of appS) {
+    const sets = sess.sets.filter((x) => x.exercise === exerciseName).sort((a, b) => a.idx - b.idx);
+    if (sets.length) { cands.push({ date: sess.date, sets, t: Date.parse(sess.start || sess.date) }); break; }
+  }
+  const names = fitbodNamesFor(exerciseName);
+  const fs = fitbodSessions();
+  for (let i = fs.length - 1; i >= 0; i--) {
+    const sets = fs[i].sets.filter((x) => names.includes(x.exercise));
+    if (sets.length) { cands.push({ date: fs[i].date, sets, t: Date.parse(fs[i].start), fitbod: true }); break; }
+  }
+  if (!cands.length) return null;
+  cands.sort((a, b) => b.t - a.t);
+  return cands[0];
 }
 
 // ---------- boot ----------

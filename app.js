@@ -203,11 +203,12 @@ function setKey(blockId, exId, idx) { return `${blockId}|${exId}|${idx}`; }
 
 // Prefill for a set: current session value > last time same set (same warmup flag) > plan.
 function prefill(sess, block, ex, idx) {
-  const key = setKey(block.id, ex.id, idx);
+  const lead = typeof idx === 'string' && idx.startsWith('L');
+  const key = lead ? leadKey(block, ex, idx.slice(1)) : setKey(block.id, ex.id, idx);
   if (sess && sess.sets[key]) return sess.sets[key];
-  const p = ex.sets[idx];
+  const p = (lead ? (block.leadWarmups || [])[+idx.slice(1)] : ex.sets[idx]) || {};
   const v = { weightKg: p.weightKg ?? null, reps: p.reps ?? null, durationSec: p.durationSec ?? null };
-  const last = block.fixed ? null : lastLoggedSets(ex.name); // fixed = prescribed programme loads: always use the plan
+  const last = block.fixed || lead ? null : lastLoggedSets(ex.name); // fixed = prescribed programme loads: always use the plan
   if (last) {
     const same = last.sets.filter((x) => !!x.warmup === !!p.warmup);
     const warmBefore = ex.sets.slice(0, idx).filter((s) => s.warmup).length;
@@ -311,8 +312,29 @@ function summaryHtml(s) {
   return `<div class="card summary"><div class="muted">Finished ${esc(s.date)}</div><div class="big-num">${fmtClock(dur)}</div><div class="muted">${n} work sets logged · started ${esc((s.startedAt || '').slice(11, 16))} · ended ${esc((s.endedAt || '').slice(11, 16))}</div></div>`;
 }
 
+// Session warm-up (dynamic prep for the day's joints + extra warm-up sets). Lives INSIDE the first exercise's card and uses
+// string set keys "<block>|<ex>|L<n>", so existing numeric set keys never shift.
+function leadKey(block, ex, n) { return `${block.id}|${ex.id}|L${n}`; }
+function warmupStrip(b, sess) {
+  const sw = b.sessionWarmup;
+  const lead = b.leadWarmups || [];
+  if (!sw && !lead.length) return '';
+  const r = sess?.blocks[b.id] || {};
+  const doneP = r.warmupPrep || {};
+  const prep = sw && sw.items.length ? `<div class="wuprep"><div class="wulabel">${esc(sw.title || 'Session warm-up')}</div>
+    ${sw.items.map((it, i) => `<button class="wuitem ${doneP[i] ? 'isdone' : ''}" data-act="wu-prep" data-block="${b.id}" data-i="${i}"><span class="wutick">${doneP[i] ? '✓' : ''}</span><span><b>${esc(it.name)}</b> <span class="muted">${esc(it.detail || '')}</span></span></button>`).join('')}</div>` : '';
+  const rows = lead.map((p, n) => {
+    const key = leadKey(b, b, n);
+    const st = sess?.sets[key];
+    const v = st || p;
+    const isBW = v.weightKg == null;
+    return `<div class="set ${st?.doneAt ? 'isdone' : ''}"><div class="n w">${esc(p.label || 'W' + (n + 1))}</div>${stepper(key, 'weightKg', v.weightKg ?? null, isBW ? '' : 'kg', weightStep(v.weightKg), isBW ? 'BW' : fmtKg(v.weightKg))}${stepper(key, 'reps', v.reps ?? null, 'reps', 1)}
+      <button class="done" data-act="toggle" data-key="${key}" aria-label="Mark warm-up ${n + 1} done">${st?.doneAt ? '✓' : ''}</button></div>`;
+  }).join('');
+  return `<div class="warmup">${prep}${rows ? `<div class="sets wuramps">${rows}</div>` : ''}</div>`;
+}
 function renderBlock(b, sess) {
-  if (b.type === 'strength') return `<section class="card ${blockComplete(b, sess) ? 'complete' : ''}" data-block="${b.id}">${exerciseHtml(b, b, sess)}</section>`;
+  if (b.type === 'strength') return `<section class="card ${blockComplete(b, sess) ? 'complete' : ''}" data-block="${b.id}">${warmupStrip(b, sess)}${exerciseHtml(b, b, sess)}</section>`;
   if (b.type === 'superset') {
     return `<section class="card ${blockComplete(b, sess) ? 'complete' : ''}" data-block="${b.id}"><div class="ss-label">${esc(b.name)}${b.restSec ? ` · rest ${fmtClock(b.restSec)} after each round` : ''}</div>${b.exercises.map((ex) => `<div class="ss-ex">${exerciseHtml(b, ex, sess)}</div>`).join('')}</section>`;
   }
@@ -373,13 +395,15 @@ function nextSetKey(sess) {
   const w = workoutById(viewWorkoutId); if (!w) return null;
   for (const b of orderedBlocks(w)) {
     const exs = blockExercises(b);
-    if (!exs.length) continue;
+    if (!exs.length) { for (let n = 0; n < (b.leadWarmups || []).length; n++) { const k = leadKey(b, b, n); if (!sess?.sets[k]?.doneAt) return k; } continue; }
     const maxSets = Math.max(...exs.map((x) => x.sets.length));
     const order = b.type === 'superset'
       ? Array.from({ length: maxSets }, (_, i) => exs.filter((x) => i < x.sets.length).map((x) => [x, i])).flat()
       : exs.flatMap((x) => x.sets.map((_, i) => [x, i]));
-    for (const [ex, i] of order) {
-      const k = setKey(b.id, ex.id, i);
+    const leadN = (b.leadWarmups || []).length;
+    const leadOrder = leadN && b.type === 'strength' ? Array.from({ length: leadN }, (_, n) => [b, 'L' + n]) : [];
+    for (const [ex, i] of leadOrder.concat(order)) {
+      const k = typeof i === 'string' ? leadKey(b, ex, i.slice(1)) : setKey(b, ex, i);
       if (!sess?.sets[k]?.doneAt) return k;
     }
   }
@@ -389,8 +413,9 @@ function nextSetKey(sess) {
 function findSet(key) {
   const [blockId, exId, idx] = key.split('|');
   const w = workoutById(viewWorkoutId);
-  const b = w.blocks.find((x) => x.id === blockId);
+  const b = w.blocks.find((x) => x.id === blockId) || [...plan.workouts.flatMap((x) => x.blocks)].find((x) => x.id === blockId);
   const ex = blockExercises(b).find((x) => x.id === exId);
+  if (/^L\d+$/.test(idx)) { const n = +idx.slice(1); return { b, ex, idx: 'L' + n, p: Object.assign({ warmup: true }, (b.leadWarmups || [])[n] || {}) }; }
   return { b, ex, idx: +idx, p: ex.sets[+idx] };
 }
 
@@ -623,6 +648,12 @@ document.addEventListener('click', (e) => {
     startClock(s); save(); keepAwake(true); render();
   } else if (act === 'toggle') {
     toggleSet(btn.dataset.key);
+  } else if (act === 'wu-prep') {
+    const s = ensureSession(viewWorkoutId); if (!s) return;
+    const doneP = (blockResult(s, btn.dataset.block).warmupPrep ||= {});
+    const i = btn.dataset.i;
+    if (doneP[i]) delete doneP[i]; else doneP[i] = isoLocal(Date.now());
+    save(); render();
   } else if (act === 'adj') {
     adjustSet(btn.dataset.key, btn.dataset.field, +btn.dataset.d);
   } else if (act === 'finish') {
@@ -680,7 +711,8 @@ function toggleSet(key) {
   startClock(s);
   save(); keepAwake(true);
   // Rest: straight sets -> after each set. Supersets -> after the round (all exercises done for that round).
-  if (b.restSec) {
+  // No rest timer after the extra lead warm-up sets added on 10 Dec 2026.
+  if (b.restSec && !(typeof idx === 'string' && idx.startsWith('L'))) {
     let go = true;
     if (b.type === 'superset') {
       go = b.exercises.every((x) => idx >= x.sets.length || s.sets[setKey(b.id, x.id, idx)]?.doneAt);
@@ -806,9 +838,11 @@ function setLabelFor(sess, st) {
   const w = sess.planSnapshot || workoutById(sess.workoutId);
   const b = w?.blocks.find((x) => x.id === st.blockId);
   const ex = b && blockExercises(b).find((x) => x.id === st.exerciseId);
+  if (typeof st.idx === 'string' && st.idx.startsWith('L')) return 'W' + (+st.idx.slice(1) + 1);
   if (!ex) return st.idx + 1;
+  const leadN = ex === b && b.leadWarmups ? b.leadWarmups.length : 0;
   const before = ex.sets.slice(0, st.idx);
-  return st.warmup ? `W${before.filter((x) => x.warmup).length + 1}` : before.filter((x) => !x.warmup).length + 1;
+  return st.warmup ? `W${leadN + before.filter((x) => x.warmup).length + 1}` : before.filter((x) => !x.warmup).length + 1;
 }
 function csvEscape(v) { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }
 function toCSV(rows) {

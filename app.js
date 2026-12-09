@@ -675,6 +675,8 @@ function onMenu(a) {
   else if (a === 'close-history') $('#history').close();
   else if (a === 'sound') { db.settings.sound = !db.settings.sound; save(); $('#soundstate').textContent = db.settings.sound ? 'on' : 'off'; unlockAudio(); beep(880, 120); }
   else if (a === 'export-json') exportLog('json');
+  else if (a === 'copy-session') copyLog('session');
+  else if (a === 'copy-all') copyLog('all');
   else if (a === 'export-csv') exportLog('csv');
   else if (a === 'history') { showHistory(); }
   else if (a === 'reorder') { reorderMode = true; $('#menu').close(); render(); window.scrollTo(0, 0); }
@@ -748,7 +750,8 @@ async function exportLog(fmt) {
   let blob, name;
   if (fmt === 'json') {
     const data = { app: 'training-tracker', schemaVersion: 1, exportedAt: isoLocal(Date.now()), sessions: allSessions(), rows: exportRows() };
-    blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }); name = `training-log-${stamp}.json`;
+    // .txt + text/plain so iOS chat apps accept the attachment; content is the same JSON.
+    blob = new Blob([JSON.stringify(data, null, 2)], { type: 'text/plain' }); name = `training-log-${stamp}.txt`;
   } else {
     blob = new Blob([toCSV(exportRows())], { type: 'text/csv' }); name = `training-log-${stamp}.csv`;
   }
@@ -760,6 +763,51 @@ async function exportLog(fmt) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+// ---------- clipboard copy (compact JSON) ----------
+function fullLogData() {
+  return { app: 'training-tracker', schemaVersion: 1, exportedAt: isoLocal(Date.now()), sessions: allSessions(), rows: exportRows() };
+}
+// Open session if there is one, otherwise the most recent finished session.
+function latestSession() {
+  if (db.current) return Object.assign({ unfinished: true }, db.current);
+  return db.sessions.length ? db.sessions[db.sessions.length - 1] : null;
+}
+function sessionLogData() {
+  const s = latestSession();
+  const rows = s ? exportRows().filter((r) => r.session_id === s.id) : [];
+  return { app: 'training-tracker', schemaVersion: 1, exportedAt: isoLocal(Date.now()), sessions: s ? [s] : [], rows };
+}
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; }
+  } catch {}
+  // iOS Safari fallback: select a hidden textarea and copy.
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;font-size:16px;';
+    document.body.appendChild(ta);
+    const sel = document.getSelection(); const range = document.createRange();
+    range.selectNodeContents(ta); sel.removeAllRanges(); sel.addRange(range);
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand('copy');
+    sel.removeAllRanges(); ta.remove();
+    return ok;
+  } catch { return false; }
+}
+let toastTimer = null;
+function toast(msg) {
+  const el = $('#toast'); el.textContent = msg; el.classList.remove('hidden');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+}
+async function copyLog(which) {
+  $('#menu').close();
+  const data = which === 'all' ? fullLogData() : sessionLogData();
+  if (which !== 'all' && !data.sessions.length) { toast('No session to copy yet'); return; }
+  const ok = await copyText(JSON.stringify(data));
+  toast(ok ? 'Copied, paste it into the chat' : 'Copy failed. Use Export log instead');
 }
 
 function showHistory() {

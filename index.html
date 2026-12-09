@@ -38,7 +38,9 @@
   <dialog id="menu">
     <h2>Menu</h2>
     <div class="menulist">
-      <button data-menu="export-json">Export log (JSON)</button>
+      <button data-menu="copy-session">Copy today's session</button>
+      <button data-menu="copy-all">Copy full log</button>
+      <button data-menu="export-json">Export log (JSON as .txt)</button>
       <button data-menu="export-csv">Export log (CSV)</button>
       <button data-menu="history">History</button>
       <button data-menu="reorder">Reorder exercises</button>
@@ -51,6 +53,8 @@
   </dialog>
 
   <dialog id="history"><h2>History</h2><div id="historylist"></div><button data-menu="close-history">Close</button></dialog>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script src="app.js"></script>
 </body>

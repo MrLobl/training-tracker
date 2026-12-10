@@ -195,3 +195,8 @@ dialog#sync input { display: block; width: 100%; box-sizing: border-box; margin:
 .amextra b { text-align: center; font-size: 30px; font-variant-numeric: tabular-nums; }
 .amextra button { min-height: 52px; border-radius: 14px; background: var(--card2); font-size: 26px; font-weight: 800; border: 1px solid var(--line); }
 .amsaved { margin-top: 8px; text-align: center; }
+
+/* Tap-to-type stepper value + match-all pill */
+.step .val[data-edit] { cursor: text; position: relative; }
+.step .valinput { position: absolute; inset: 0; width: 100%; box-sizing: border-box; text-align: center; font-size: 20px; font-weight: 800; border: 2px solid var(--blue); border-radius: 10px; background: #0f1a26; color: var(--text); padding: 0; }
+.matchpill { margin-left: 8px; min-height: 30px; padding: 0 10px; border-radius: 999px; background: #13283d; color: var(--blue); border: 1px solid #2f5f86; font-size: 13px; font-weight: 700; vertical-align: middle; }

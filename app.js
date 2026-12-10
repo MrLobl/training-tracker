@@ -328,7 +328,7 @@ function warmupStrip(b, sess) {
     const st = sess?.sets[key];
     const v = st || p;
     const isBW = v.weightKg == null;
-    return `<div class="set ${st?.doneAt ? 'isdone' : ''}"><div class="n w">${esc(p.label || 'W' + (n + 1))}</div>${stepper(key, 'weightKg', v.weightKg ?? null, isBW ? '' : 'kg', weightStep(v.weightKg), isBW ? 'BW' : fmtKg(v.weightKg))}${stepper(key, 'reps', v.reps ?? null, 'reps', 1)}
+    return `<div class="set ${st?.doneAt ? 'isdone' : ''}"><div class="n w">${esc(p.label || 'W' + (n + 1))}</div>${stepper(key, 'weightKg', v.weightKg ?? null, isBW ? '' : 'kg', weightStep(v.weightKg, b), isBW ? 'BW' : fmtKg(v.weightKg))}${stepper(key, 'reps', v.reps ?? null, 'reps', 1)}
       <button class="done" data-act="toggle" data-key="${key}" aria-label="Mark warm-up ${n + 1} done">${st?.doneAt ? '✓' : ''}</button></div>`;
   }).join('');
   return `<div class="warmup">${prep}${rows ? `<div class="sets wuramps">${rows}</div>` : ''}</div>`;
@@ -364,7 +364,7 @@ function exerciseHtml(block, ex, sess) {
     } else {
       const isBW = v.weightKg == null || (ex.bodyweight && !v.weightKg);
       const wTxt = isBW ? 'BW' : fmtKg(v.weightKg);
-      mid = stepper(key, 'weightKg', v.weightKg, isBW ? '' : 'kg', weightStep(v.weightKg), wTxt) + stepper(key, 'reps', v.reps, 'reps', 1);
+      mid = stepper(key, 'weightKg', v.weightKg, isBW ? '' : 'kg', weightStep(v.weightKg, ex), wTxt) + stepper(key, 'reps', v.reps, 'reps', 1);
     }
     const timed = metric === 'time';
     const eachSide = timed && /each side/i.test(p.note || '');
@@ -378,7 +378,7 @@ function exerciseHtml(block, ex, sess) {
   }).join('');
   const restTxt = block.type === 'strength' && block.restSec ? ` · rest ${fmtClock(block.restSec)}` : '';
   const lastTxt = last ? `Last (${fmtShortDate(last.date)}): ${last.sets.map(fmtSetShort).join(', ')}` : '';
-  return `<h3>${esc(ex.name)}</h3><div class="meta">${ex.sets.filter((s) => !s.warmup).length} work sets${restTxt}${ex.note ? ' · ' + esc(ex.note) : ''}</div>
+  return `<h3>${esc(ex.name)}</h3><div class="meta">${ex.sets.filter((s) => !s.warmup).length} work sets${restTxt}${ex.note ? ' · ' + esc(ex.note) : ''}${matchAllPill(block, ex, sess, metric)}</div>
     ${lastTxt ? `<div class="last">${esc(lastTxt)}</div>` : ''}<div class="sets">${rows}</div>`;
 }
 function fmtShortDate(ds) { const [y, m, d] = ds.split('-'); return `${+d}/${+m}`; }
@@ -387,11 +387,20 @@ function fmtSetShort(s) {
   const w = s.weightKg ? `${fmtKg(s.weightKg)}×` : '';
   return `${w}${s.reps ?? ''}${s.warmup ? 'w' : ''}`;
 }
-function weightStep(w) { return w != null && w < 10 ? 1.25 : 2.5; }
+// Dumbbells come in 2 kg jumps (1 kg below 10 kg); barbells, machines and cables use 2.5 kg (1.25 kg below 10 kg).
+function isDumbbellExercise(ex) { return /dumbbell|\bdb\b|hammer curl|spider curl/i.test(ex?.name || ''); }
+function weightGrid(ex, w) { return isDumbbellExercise(ex) ? (w != null && w < 10 ? 1 : 2) : (w != null && w < 10 ? 1.25 : 2.5); }
+function weightStep(w, ex) { return weightGrid(ex, w); }
+// Next grid value strictly above (dir +1) or below (dir -1) the current weight, so off-grid values snap onto the grid.
+function snapWeight(cur, dir, step) {
+  const q = (cur || 0) / step, eps = 1e-6;
+  const n = dir > 0 ? Math.floor(q + eps) + 1 : Math.ceil(q - eps) - 1;
+  return Math.max(0, Math.round(n * step * 100) / 100);
+}
 function stepper(key, field, value, unit, step, text) {
   const shown = text ?? (value == null ? '–' : (field === 'weightKg' ? fmtKg(value) : String(value)));
   return `<div class="step"><button data-act="adj" data-key="${key}" data-field="${field}" data-d="${-step}" aria-label="decrease ${unit}">−</button>
-    <div class="val"><b>${esc(shown)}</b><small>${unit}</small></div>
+    <div class="val" data-edit="${field}" data-key="${esc(key)}" role="button"><b>${esc(shown)}</b><small>${unit}</small></div>
     <button data-act="adj" data-key="${key}" data-field="${field}" data-d="${step}" aria-label="increase ${unit}">+</button></div>`;
 }
 
@@ -723,6 +732,86 @@ function amrapTick() {
   });
 }
 
+// ---------- tap-to-type values + "Set all to X kg" ----------
+const lastEditedWeight = {}; // "blockId|exerciseId" -> most recently edited working-set weight (memory only)
+function exKeyOf(b, ex) { return `${b.id}|${ex.id}`; }
+function ensureSetRecord(s, key) {
+  const { b, ex, idx, p } = findSet(key);
+  const st = s.sets[key] || (s.sets[key] = Object.assign({}, prefill(s, b, ex, idx), {
+    blockId: b.id, exerciseId: ex.id, exercise: ex.name, idx, warmup: !!p.warmup, note: p.note || '',
+    target: { weightKg: p.weightKg ?? null, reps: p.reps ?? null, repsMax: p.repsMax ?? null, durationSec: p.durationSec ?? null },
+  }));
+  return { st, b, ex, idx, p };
+}
+function parseTyped(str) {
+  const v = parseFloat(String(str).replace(',', '.').replace(/[^0-9.\-]/g, ''));
+  if (!Number.isFinite(v) || v < 0) return null;
+  return Math.round(v * 100) / 100;
+}
+function startEdit(valEl) {
+  if (valEl.querySelector('input')) return;
+  const key = valEl.dataset.key, field = valEl.dataset.edit;
+  const s = currentFor(viewWorkoutId);
+  const { b, ex, idx } = findSet(key);
+  const cur = (s?.sets[key] || prefill(s, b, ex, idx))[field];
+  const inp = document.createElement('input');
+  inp.type = 'text';
+  inp.inputMode = field === 'weightKg' ? 'decimal' : 'numeric';
+  inp.className = 'valinput';
+  inp.value = cur == null ? '' : (field === 'weightKg' ? fmtKg(cur) : String(cur));
+  inp.dataset.key = key; inp.dataset.field = field;
+  valEl.querySelector('b').style.display = 'none';
+  valEl.appendChild(inp);
+  inp.focus(); inp.select();
+}
+function commitEdit(inp) {
+  if (inp.dataset.done) return;
+  inp.dataset.done = '1';
+  const v = parseTyped(inp.value);
+  if (v == null) { render(); return; }
+  const s = ensureSession(viewWorkoutId); if (!s) return;
+  const { st, b, ex, p } = ensureSetRecord(s, inp.dataset.key);
+  st[inp.dataset.field] = v;
+  if (inp.dataset.field === 'weightKg' && !p.warmup) lastEditedWeight[exKeyOf(b, ex)] = v;
+  save(); render();
+}
+function workSetWeights(block, ex, sess) {
+  return ex.sets.map((p, idx) => ({ p, idx })).filter((x) => !x.p.warmup).map(({ idx }) => {
+    const key = setKey(block.id, ex.id, idx);
+    const st = sess?.sets[key];
+    const v = prefill(sess, block, ex, idx);
+    return { key, weightKg: v.weightKg ?? null, done: !!st?.doneAt };
+  });
+}
+function matchAllPill(block, ex, sess, metric) {
+  if (metric === 'time') return '';
+  const ws = workSetWeights(block, ex, sess).filter((x) => x.weightKg != null);
+  if (ws.length < 2) return '';
+  if (new Set(ws.map((x) => x.weightKg)).size < 2) return '';
+  const recent = lastEditedWeight[exKeyOf(block, ex)];
+  const target = recent != null ? recent : ws[0].weightKg;
+  if (!ws.some((x) => !x.done && x.weightKg !== target)) return '';
+  return ` <button class="matchpill" data-act="match-all" data-block="${esc(block.id)}" data-ex="${esc(ex.id)}" data-w="${target}">Set all to ${fmtKg(target)} kg</button>`;
+}
+function matchAll(blockId, exId, w) {
+  const s = ensureSession(viewWorkoutId); if (!s) return;
+  const wk = workoutById(viewWorkoutId);
+  const b = wk.blocks.find((x) => x.id === blockId); if (!b) return;
+  const ex = blockExercises(b).find((x) => x.id === exId); if (!ex) return;
+  for (const x of workSetWeights(b, ex, s)) {
+    if (x.done) continue;
+    ensureSetRecord(s, x.key).st.weightKg = w;
+  }
+  lastEditedWeight[exKeyOf(b, ex)] = w;
+  save(); render();
+}
+document.addEventListener('click', (e) => {
+  const v = e.target.closest('.step .val[data-edit]');
+  if (v) startEdit(v);
+});
+document.addEventListener('focusout', (e) => { if (e.target.classList?.contains('valinput')) commitEdit(e.target); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.classList?.contains('valinput')) e.target.blur(); });
+
 // ---------- actions ----------
 document.addEventListener('click', (e) => {
   const wkBtn = e.target.closest('[data-wk]');
@@ -753,6 +842,7 @@ document.addEventListener('click', (e) => {
   if (!btn) return;
   unlockAudio();
   const act = btn.dataset.act;
+  if (act === 'match-all') { matchAll(btn.dataset.block, btn.dataset.ex, +btn.dataset.w); return; }
   if (act === 'move') { moveBlock(btn.dataset.block, +btn.dataset.dir); return; }
   if (act === 'reorder-done') { reorderMode = false; render(); return; }
   if (act === 'start') {
@@ -871,7 +961,13 @@ function adjustSet(key, field, d) {
     target: { weightKg: p.weightKg ?? null, reps: p.reps ?? null, repsMax: p.repsMax ?? null, durationSec: p.durationSec ?? null },
   }));
   const cur = st[field] ?? 0;
-  let nv = Math.round((cur + d) * 100) / 100;
+  let nv;
+  if (field === 'weightKg') {
+    nv = snapWeight(cur, d > 0 ? 1 : -1, weightGrid(ex, cur || null));
+    if (!p.warmup) lastEditedWeight[exKeyOf(b, ex)] = nv;
+  } else {
+    nv = Math.round((cur + d) * 100) / 100;
+  }
   if (nv < 0) nv = 0;
   st[field] = nv;
   save(); render();

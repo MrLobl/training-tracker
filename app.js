@@ -366,10 +366,15 @@ function exerciseHtml(block, ex, sess) {
       const wTxt = isBW ? 'BW' : fmtKg(v.weightKg);
       mid = stepper(key, 'weightKg', v.weightKg, isBW ? '' : 'kg', weightStep(v.weightKg), wTxt) + stepper(key, 'reps', v.reps, 'reps', 1);
     }
-    return `<div class="set ${metric === 'time' ? 'timed' : ''} ${done ? 'isdone' : ''} ${key === nextKey ? 'setnext' : ''}">
-      <div class="n ${p.warmup ? 'w' : ''}">${label}</div>${mid}
+    const timed = metric === 'time';
+    const eachSide = timed && /each side/i.test(p.note || '');
+    const sides = st?.sides;
+    const timeBtn = timed ? `<button class="timebtn" data-act="hold-start" data-key="${key}" aria-label="Time set ${label}">▶ Time</button>` : '';
+    const sideNote = sides && (sides.L != null || sides.R != null) ? `<div class="set"><div></div><div class="note">Held: L ${sides.L ?? '–'} s · R ${sides.R ?? '–'} s</div></div>` : '';
+    return `<div class="set ${timed ? 'timed' : ''}${eachSide ? ' sides' : ''} ${done ? 'isdone' : ''} ${key === nextKey ? 'setnext' : ''}">
+      <div class="n ${p.warmup ? 'w' : ''}">${label}</div>${mid}${timeBtn}
       <button class="done" data-act="toggle" data-key="${key}" aria-label="Mark set ${label} done">${done ? '✓' : ''}</button></div>
-      ${notes ? `<div class="set"><div></div><div class="note">${esc(notes)}</div></div>` : ''}`;
+      ${notes ? `<div class="set"><div></div><div class="note">${esc(notes)}</div></div>` : ''}${sideNote}`;
   }).join('');
   const restTxt = block.type === 'strength' && block.restSec ? ` · rest ${fmtClock(block.restSec)}` : '';
   const lastTxt = last ? `Last (${fmtShortDate(last.date)}): ${last.sets.map(fmtSetShort).join(', ')}` : '';
@@ -448,11 +453,7 @@ function conditioningHtml(b, sess) {
       <button class="condbtn" data-act="timer-start" data-block="${b.id}">${timer && timer.blockId === b.id ? 'Timer running' : 'Start intervals'}</button>
       <div class="rounds">${rows}</div>`;
   } else if (b.type === 'amrap') {
-    body = `<ul class="moves">${(b.moves || []).map((m) => `<li>${esc(m)}</li>`).join('')}</ul>
-      <div class="detail muted small">${esc(b.note || '')}</div>
-      <button class="condbtn" data-act="timer-start" data-block="${b.id}">${timer && timer.blockId === b.id ? 'Timer running' : `Start AMRAP ${Math.round(b.durationSec / 60)}`}</button>
-      <div class="score"><label>Rounds<input type="number" inputmode="numeric" min="0" data-act="score" data-block="${b.id}" data-field="rounds" value="${r.rounds ?? ''}"></label>
-      <label>+ reps<input type="number" inputmode="numeric" min="0" data-act="score" data-block="${b.id}" data-field="reps" value="${r.reps ?? ''}"></label></div>`;
+    body = amrapBody(b, sess);
   } else if (b.type === 'steady') {
     body = `<div class="detail muted">${esc(b.detail || '')} · ${fmtClock(b.durationSec)}</div>
       <button class="condbtn" data-act="timer-start" data-block="${b.id}">${r.doneAt ? 'Done ✓ · run again' : 'Start timer'}</button>`;
@@ -466,28 +467,16 @@ function conditioningHtml(b, sess) {
 }
 
 // ---------- session clock ----------
-let capCueDone = false, warnCueDone = false;
+// Quiet elapsed workout clock. Cap warnings (50/60 min) removed 10 Dec 2026 at Reginald's request.
 function updateClock() {
   const el = $('#clock'), val = $('#clockval'), hint = $('#clockhint'), banner = $('#banner');
   const w = viewWorkoutId ? workoutById(viewWorkoutId) : null;
   const sess = w && (currentFor(w.id) || db.sessions.filter((s) => s.workoutId === w.id && s.date === localDateStr(viewDate)).pop());
-  const cap = plan.sessionCapSec || 3600;
   el.classList.remove('warn', 'over', 'done');
   banner.classList.add('hidden');
   if (!sess || !sess.startedAt) { val.textContent = '0:00'; hint.textContent = 'tap to start'; return; }
-  const e = sessionElapsedSec(sess);
-  val.textContent = fmtClock(e);
-  if (sess.endedAt) { el.classList.add('done'); hint.textContent = 'finished'; return; }
-  const left = cap - e;
-  if (left <= 0) {
-    el.classList.add('over'); hint.textContent = `${fmtClock(-left)} over cap`;
-    banner.textContent = '60:00 reached. Stop the workout wherever you are.'; banner.className = 'banner over';
-    if (!capCueDone) { capCueDone = true; cue('end'); }
-  } else if (left <= (plan.warnBeforeCapSec ?? 600)) {
-    el.classList.add('warn'); hint.textContent = `${fmtClock(left)} to cap`;
-    banner.textContent = `${Math.ceil(left / 60)} min to the 60-minute cap. Main lifts first, then shorten conditioning.`; banner.className = 'banner';
-    if (!warnCueDone) { warnCueDone = true; cue('tick'); }
-  } else hint.textContent = `${fmtClock(left)} to cap`;
+  val.textContent = fmtClock(sessionElapsedSec(sess));
+  hint.textContent = sess.endedAt ? 'finished' : 'elapsed';
 }
 
 // ---------- timers (rest / EMOM / intervals / AMRAP / steady / stopwatch) ----------
@@ -533,8 +522,10 @@ function startBlockTimer(b) {
 function blockResult(sess, blockId) { return (sess.blocks[blockId] ||= {}); }
 
 function renderTimer() {
+  amrapTick();
   const el = $('#timer');
-  if (!timer) { el.className = 'timer hidden'; el.innerHTML = ''; return; }
+  if (!timer || timer.kind === 'amrap') { el.className = 'timer hidden'; el.innerHTML = ''; return; }
+  if (timer.kind === 'hold') return renderHold(timer, Date.now());
   const now = Date.now();
   const t = timer;
   let cls = 'timer', label = '', main = '', sub = '', clock = '', btns = '', prog = 0;
@@ -611,6 +602,127 @@ function renderTimer() {
 function flash() { const el = $('#timer'); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
 function findBlock(id) { for (const w of [workoutById(viewWorkoutId), ...plan.workouts]) { if (!w) continue; const b = w.blocks.find((x) => x.id === id); if (b) return b; } return null; }
 
+
+// The AMRAP clock has its own state so rest timers / hold timers in the shared bottom bar never wipe it.
+let amrapTimer = null;
+
+// ---------- hold timer for timed sets (Plank, Side Bridge) ----------
+// Uses the bottom timer bar. Phases: 'getset' (3-2-1, Skip / Start now) -> 'hold' (counts down the target) -> 'done' / 'stopped'.
+const GETSET_SEC = 3;
+function holdInfo(key) {
+  const { b, ex, idx, p } = findSet(key);
+  const sess = currentFor(viewWorkoutId);
+  const st = sess?.sets[key];
+  const v = prefill(sess, b, ex, idx);
+  const target = Math.max(1, Math.round(st?.target?.durationSec ?? p.durationSec ?? v.durationSec ?? 30));
+  return { b, ex, idx, p, target, eachSide: /each side/i.test(p.note || '') };
+}
+function startHold(key, side) {
+  const s = ensureSession(viewWorkoutId); if (!s) return;
+  const info = holdInfo(key);
+  if (!side && info.eachSide) side = (s.sets[key]?.sides?.L == null) ? 'L' : (s.sets[key]?.sides?.R == null ? 'R' : 'L');
+  const now = Date.now();
+  timer = { kind: 'hold', key, blockId: info.b.id, side: side || null, target: info.target, phase: 'getset', getsetStart: now, start: null, lastTick: -1 };
+  keepAwake(true);
+  renderTimer();
+}
+function holdElapsed(t, now = Date.now()) { return t.start == null ? 0 : Math.max(0, (now - t.start) / 1000); }
+// Log `sec` seconds held for this set (and side). Marks the set done. Each-side: durationSec = best of the two sides.
+function logHold(key, sec, side) {
+  const s = ensureSession(viewWorkoutId); if (!s) return;
+  const info = holdInfo(key);
+  const v = prefill(s, info.b, info.ex, info.idx);
+  const st = s.sets[key] || (s.sets[key] = Object.assign({}, v, {
+    blockId: info.b.id, exerciseId: info.ex.id, exercise: info.ex.name, idx: info.idx, warmup: !!info.p.warmup, note: info.p.note || '',
+    target: { weightKg: info.p.weightKg ?? null, reps: info.p.reps ?? null, repsMax: info.p.repsMax ?? null, durationSec: info.p.durationSec ?? null },
+  }));
+  if (side) { st.sides = st.sides || {}; st.sides[side] = sec; st.durationSec = Math.max(st.sides.L ?? 0, st.sides.R ?? 0); }
+  else st.durationSec = sec;
+  st.doneAt = isoLocal(Date.now());
+  startClock(s); save();
+}
+function renderHold(t, now) {
+  const info = holdInfo(t.key);
+  const name = info.ex.name + (t.side ? ` · ${t.side === 'L' ? 'LEFT' : 'RIGHT'} side` : '');
+  let cls = 'timer hold', label = '', main = esc(name), sub = '', clock = '', btns = '', prog = 0;
+  if (t.phase === 'getset') {
+    const left = GETSET_SEC - (now - t.getsetStart) / 1000;
+    if (left <= 0) { t.phase = 'hold'; t.start = t.getsetStart + GETSET_SEC * 1000; cue('go'); return renderHold(t, now); }
+    const n = Math.ceil(left);
+    if (t.lastTick !== n) { t.lastTick = n; cue('tick'); }
+    label = 'Get set'; clock = String(n);
+    btns = `<button data-tact="hold-now" class="primary">Start now</button><button data-tact="hold-cancel">Cancel</button>`;
+  } else if (t.phase === 'hold') {
+    const el = holdElapsed(t, now), left = t.target - el;
+    if (left <= 0) {
+      t.phase = 'done'; t.held = t.target; cue('end');
+      logHold(t.key, t.target, t.side); render();
+      return renderHold(t, now);
+    }
+    label = `Hold · target ${t.target} s`; clock = fmtClock(Math.ceil(left)); prog = el / t.target;
+    btns = `<button data-tact="hold-stop" class="primary">Stop</button>`;
+    if (left <= 3 && t.lastTick !== Math.ceil(left)) { t.lastTick = Math.ceil(left); cue('tick'); }
+  } else { // done or stopped
+    const held = t.held ?? 0;
+    const sess = currentFor(viewWorkoutId); const st = sess?.sets[t.key];
+    const logged = !!st?.doneAt && (t.side ? st.sides?.[t.side] === held : st.durationSec === held);
+    label = t.phase === 'done' ? 'Time!' : 'Stopped';
+    clock = `${held} s`;
+    sub = logged ? '✓ Logged' : 'Not logged';
+    const nextSide = t.side === 'L' ? 'R' : t.side === 'R' ? null : null;
+    const other = t.side ? (st?.sides?.[nextSide]) : null;
+    btns = (logged ? '' : `<button data-tact="hold-log" class="primary">Log ${held} s</button>`)
+      + (nextSide && other == null ? `<button data-tact="hold-next" class="${logged ? 'primary' : ''}">▶ ${nextSide === 'R' ? 'Right' : 'Left'} side</button>` : '')
+      + (t.phase === 'stopped' || !nextSide ? `<button data-tact="hold-again">↻ Again</button>` : '')
+      + `<button data-tact="skip">Close</button>`;
+  }
+  const el = $('#timer');
+  el.className = cls;
+  el.innerHTML = `<div class="trow"><div><div class="tlabel">${label}</div><div class="tmain">${main}</div>${sub ? `<div class="tsub">${sub}</div>` : ''}</div><div class="tclock">${clock}</div></div>
+    <div class="prog"><i style="width:${(prog * 100).toFixed(1)}%"></i></div><div class="tbtns">${btns}</div>`;
+}
+
+// ---------- AMRAP (simple): big clock, Start/Pause, Reset, +1 Round, extra reps; saved as you tap ----------
+function amrapTimerFor(blockId) { return amrapTimer && amrapTimer.blockId === blockId ? amrapTimer : null; }
+function amrapElapsed(t, now = Date.now()) {
+  if (!t) return 0;
+  return (t.acc || 0) + (t.runFrom ? (now - t.runFrom) / 1000 : 0);
+}
+function amrapBody(b, sess) {
+  const r = sess?.blocks[b.id] || {};
+  const t = amrapTimerFor(b.id);
+  const rounds = r.rounds || 0, extra = r.reps || 0;
+  const mins = Math.round(b.durationSec / 60);
+  const moves = (b.moves || []).map((m) => `<li>${esc(m)}</li>`).join('');
+  const running = !!(t && t.runFrom), finished = !!(t && t.finished) || !!r.finished;
+  const started = !!(t && (t.runFrom || t.acc));
+  const clockBtns = running
+    ? `<button data-act="amrap-pause" data-block="${b.id}">❚❚ Pause</button>`
+    : `<button data-act="amrap-start" data-block="${b.id}" class="primary">${started && !finished ? '▶ Resume' : finished ? '▶ Again' : `▶ Start ${mins}:00`}</button>`;
+  return `<div class="amround"><div class="amlabel">1 round</div><ol class="ammoves">${moves}</ol></div>
+    <div class="amclock" data-amclock="${b.id}">${fmtClock(Math.max(0, b.durationSec - amrapElapsed(t)))}</div>
+    <div class="ambtns">${clockBtns}<button data-act="amrap-reset" data-block="${b.id}">↺ Reset</button></div>
+    <div class="amcount"><button class="amminus" data-act="amrap-round" data-block="${b.id}" data-d="-1" aria-label="Undo a round" ${rounds ? '' : 'disabled'}>−</button>
+      <div class="amnum"><b>${rounds}</b><small>rounds</small></div>
+      <button class="amplus" data-act="amrap-round" data-block="${b.id}" data-d="1">+1 Round</button></div>
+    <div class="amextra"><span>Extra reps</span><button data-act="amrap-extra" data-block="${b.id}" data-d="-1" ${extra ? '' : 'disabled'}>−</button><b>${extra}</b><button data-act="amrap-extra" data-block="${b.id}" data-d="1">+</button></div>
+    <div class="amsaved muted small" data-amsaved="${b.id}">${r.rounds != null || r.reps != null ? `Saved: ${rounds} rounds + ${extra} reps` : 'Saved automatically as you tap'}</div>`;
+}
+function amrapTick() {
+  document.querySelectorAll('[data-amclock]').forEach((el) => {
+    const b = findBlock(el.dataset.amclock); if (!b) return;
+    const t = amrapTimerFor(b.id);
+    const left = b.durationSec - amrapElapsed(t);
+    if (t && t.runFrom && left <= 0 && !t.finished) {
+      t.finished = true; t.runFrom = null; t.acc = b.durationSec; cue('end');
+      const s = currentFor(viewWorkoutId); if (s) { blockResult(s, b.id).finished = true; save(); }
+      render(); return;
+    }
+    el.textContent = t && t.finished ? 'Time!' : fmtClock(Math.max(0, left));
+    el.classList.toggle('done', !!(t && t.finished));
+  });
+}
+
 // ---------- actions ----------
 document.addEventListener('click', (e) => {
   const wkBtn = e.target.closest('[data-wk]');
@@ -660,6 +772,29 @@ document.addEventListener('click', (e) => {
     finishSession();
   } else if (act === 'restart') {
     db.current = newSession(workoutById(viewWorkoutId), localDateStr(viewDate)); save(); render();
+  } else if (act === 'hold-start') {
+    startHold(btn.dataset.key); return;
+  } else if (act === 'amrap-start' || act === 'amrap-pause' || act === 'amrap-reset' || act === 'amrap-round' || act === 'amrap-extra') {
+    const bid = btn.dataset.block;
+    const s = ensureSession(viewWorkoutId); if (!s) return;
+    const r = blockResult(s, bid);
+    if (act === 'amrap-start') {
+      startClock(s);
+      if (!amrapTimerFor(bid) || amrapTimer.finished) amrapTimer = { kind: 'amrap', blockId: bid, acc: 0, runFrom: null, finished: false };
+      if (!amrapTimer.runFrom) amrapTimer.runFrom = Date.now();
+      delete r.finished;
+      keepAwake(true);
+    } else if (act === 'amrap-pause') {
+      const t = amrapTimerFor(bid); if (t && t.runFrom) { t.acc = amrapElapsed(t); t.runFrom = null; }
+    } else if (act === 'amrap-reset') {
+      if (amrapTimerFor(bid)) amrapTimer = null;
+      delete r.finished;
+    } else if (act === 'amrap-round') {
+      r.rounds = Math.max(0, (r.rounds || 0) + (+btn.dataset.d));
+    } else if (act === 'amrap-extra') {
+      r.reps = Math.max(0, (r.reps || 0) + (+btn.dataset.d));
+    }
+    save(); render(); renderTimer(); return;
   } else if (act === 'timer-start') {
     startBlockTimer(findBlock(btn.dataset.block));
   } else if (act === 'emom-min') {
@@ -748,7 +883,7 @@ function finishSession() {
   startClock(s);
   s.endedAt = isoLocal(Date.now());
   db.sessions.push(s); db.current = null;
-  timer = null;
+  timer = null; amrapTimer = null;
   save(); keepAwake(false); render(); renderTimer();
   window.scrollTo(0, 0);
   if (typeof syncRun === 'function') syncRun(false);
@@ -756,6 +891,17 @@ function finishSession() {
 
 function onTimerAction(a) {
   if (!timer) return;
+  if (timer.kind === 'hold') {
+    const t = timer;
+    if (a === 'hold-now') { t.phase = 'hold'; t.start = Date.now(); t.lastTick = -1; cue('go'); }
+    else if (a === 'hold-cancel') { timer = null; }
+    else if (a === 'hold-stop') { t.held = Math.max(0, Math.floor(holdElapsed(t))); t.phase = 'stopped'; }
+    else if (a === 'hold-log') { logHold(t.key, t.held ?? 0, t.side); render(); }
+    else if (a === 'hold-next') { startHold(t.key, t.side === 'L' ? 'R' : 'L'); return; }
+    else if (a === 'hold-again') { startHold(t.key, t.side); return; }
+    else if (a === 'skip') { timer = null; }
+    renderTimer(); return;
+  }
   if (a === 'plus') { timer.dur += 30; }
   else if (a === 'skip') { timer = null; if (!db.current) keepAwake(false); }
   else if (a === 'emom-done') {
@@ -788,7 +934,7 @@ function onMenu(a) {
     $('#menu').close();
   }
   else if (a === 'discard') {
-    if (db.current && confirm('Discard the current unfinished workout?')) { db.current = null; timer = null; save(); render(); renderTimer(); }
+    if (db.current && confirm('Discard the current unfinished workout?')) { db.current = null; timer = null; amrapTimer = null; save(); render(); renderTimer(); }
     $('#menu').close();
   }
 }

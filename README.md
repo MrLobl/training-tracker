@@ -11,7 +11,7 @@ Offline-first phone web app (PWA) for Reginald's 12-week training plan. No build
 ## plan.json structure
 - `weekdays`: which workout id each weekday shows (`sun: null` = rest day).
 - `scheduleOverrides`: date ranges (`from`/`to`, inclusive, YYYY-MM-DD) that swap a weekday's workout, e.g. the deadlift programme from 4 Jan 2027.
-- `sessionCapSec` (3600) and `warnBeforeCapSec` (600): the one-hour cap and when the warning starts.
+- `sessionCapSec` and `warnBeforeCapSec`: no longer used. Cap warnings were removed on 10 Dec 2026; the clock just shows elapsed time.
 - Block `type`s:
   - `strength`: one exercise. `sets[]` items: `weightKg`, `reps`, optional `repsMax` (rep range), `durationSec` (timed holds, with `"metric": "time"` on the exercise), `warmup: true`, `note`. `restSec` starts the rest timer after each ticked set. `bodyweight: true` shows BW.
   - `superset`: `exercises[]` (same shape as strength). Rest starts after both moves of a round are ticked.

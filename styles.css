@@ -166,3 +166,32 @@ dialog#sync input { display: block; width: 100%; box-sizing: border-box; margin:
 .wuitem.isdone .wutick { background: var(--accent); border-color: var(--accent); }
 .wuitem.isdone b { text-decoration: line-through; opacity: .7; }
 .wuramps { margin-top: 6px; }
+
+/* Timed-set hold timer button */
+.set.timed { grid-template-columns: 34px 1fr 92px 60px; }
+.timebtn { min-height: 48px; border-radius: 12px; background: #13283d; color: var(--blue); font-weight: 800; border: 1px solid #2f5f86; font-size: 15px; }
+.timer.hold .tclock { font-size: 64px; }
+.timer.hold .tmain { font-size: 20px; }
+
+/* AMRAP (simple) */
+.amround { background: var(--card2); border-radius: 14px; padding: 10px 14px; margin-top: 8px; }
+.amlabel { font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; color: var(--blue); }
+.ammoves { margin: 4px 0 0; padding-left: 22px; font-size: 20px; font-weight: 700; line-height: 1.45; }
+.amclock { text-align: center; font-size: 76px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; margin: 10px 0 6px; }
+.amclock.done { color: var(--accent); font-size: 56px; }
+.ambtns { display: flex; gap: 8px; }
+.ambtns button { flex: 1; min-height: 56px; border-radius: 14px; background: var(--card2); font-weight: 800; font-size: 18px; border: 1px solid var(--line); }
+.ambtns button.primary { background: var(--blue); color: #041a33; }
+.amcount { display: grid; grid-template-columns: 64px 1fr 1.6fr; gap: 8px; align-items: stretch; margin-top: 12px; }
+.amcount button { min-height: 84px; border-radius: 16px; font-weight: 800; }
+.amminus { background: var(--card2); font-size: 32px; border: 1px solid var(--line); }
+.amminus:disabled, .amextra button:disabled { opacity: .35; }
+.amplus { background: var(--accent); color: var(--accent-ink); font-size: 26px; }
+.amnum { display: flex; flex-direction: column; align-items: center; justify-content: center; background: var(--card2); border-radius: 16px; }
+.amnum b { font-size: 56px; line-height: 1; font-variant-numeric: tabular-nums; }
+.amnum small { color: var(--muted); font-weight: 700; }
+.amextra { display: grid; grid-template-columns: 1fr 56px 64px 56px; gap: 8px; align-items: center; margin-top: 10px; }
+.amextra span { color: var(--muted); font-weight: 700; }
+.amextra b { text-align: center; font-size: 30px; font-variant-numeric: tabular-nums; }
+.amextra button { min-height: 52px; border-radius: 14px; background: var(--card2); font-size: 26px; font-weight: 800; border: 1px solid var(--line); }
+.amsaved { margin-top: 8px; text-align: center; }

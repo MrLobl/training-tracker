@@ -218,16 +218,18 @@ function prefill(sess, block, ex, idx) {
   if (sess && sess.sets[key]) return sess.sets[key];
   const p = (lead ? (block.leadWarmups || [])[+idx.slice(1)] : ex.sets[idx]) || {};
   const v = { weightKg: p.weightKg ?? null, reps: p.reps ?? null, durationSec: p.durationSec ?? null };
-  const last = block.fixed || lead ? null : lastLoggedSets(ex.name); // fixed = prescribed programme loads: always use the plan
+  // Plan targets win (13 Dec 2026). Last logged values are only used for a field the plan leaves empty,
+  // and are shown as a grey "Last: …" hint on the exercise instead.
+  const last = block.fixed || lead ? null : lastLoggedSets(ex.name);
   if (last) {
     const same = last.sets.filter((x) => !!x.warmup === !!p.warmup);
     const warmBefore = ex.sets.slice(0, idx).filter((s) => s.warmup).length;
     const ordinal = p.warmup ? warmBefore : idx - warmBefore; // position among warmups / among work sets
     const m = same[ordinal];
     if (m) {
-      if (m.weightKg != null) v.weightKg = m.weightKg;
-      if (m.reps != null && ex.metric !== 'time') v.reps = m.reps;
-      if (m.durationSec != null) v.durationSec = m.durationSec;
+      if (p.weightKg == null && m.weightKg != null) v.weightKg = m.weightKg;
+      if (p.reps == null && m.reps != null && ex.metric !== 'time') v.reps = m.reps;
+      if (p.durationSec == null && m.durationSec != null) v.durationSec = m.durationSec;
     }
   }
   return v;
@@ -449,7 +451,7 @@ function exerciseHtml(block, ex, sess) {
       ${notes ? `<div class="set"><div></div><div class="note">${esc(notes)}</div></div>` : ''}${sideNote}`;
   }).join('');
   const restTxt = block.type === 'strength' && block.restSec ? ` · rest ${fmtClock(block.restSec)}` : '';
-  const lastTxt = last ? `Last (${fmtShortDate(last.date)}): ${last.sets.map(fmtSetShort).join(', ')}` : '';
+  const lastTxt = last ? `Last: ${last.sets.map(fmtSetShort).join(', ')}` : '';
   return `<h3>${esc(ex.name)}</h3><div class="meta">${ex.sets.filter((s) => !s.warmup).length} work sets${restTxt}${ex.note ? ' · ' + esc(ex.note) : ''}${matchAllPill(block, ex, sess, metric)}</div>
     ${lastTxt ? `<div class="last">${esc(lastTxt)}</div>` : ''}<div class="sets">${rows}</div>`;
 }

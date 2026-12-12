@@ -11,6 +11,7 @@ Offline-first phone web app (PWA) for Reginald's 12-week training plan. No build
 ## plan.json structure
 - `weekdays`: which workout id each weekday shows (`sun: null` = rest day).
 - `scheduleOverrides`: date ranges (`from`/`to`, inclusive, YYYY-MM-DD) that swap a weekday's workout, e.g. the deadlift programme from 4 Jan 2027.
+- `estMin`: planned minutes for the session (shown on screen).
 - `sessionCapSec` and `warnBeforeCapSec`: no longer used. Cap warnings were removed on 10 Dec 2026; the clock just shows elapsed time.
 - Block `type`s:
   - `strength`: one exercise. `sets[]` items: `weightKg`, `reps`, optional `repsMax` (rep range), `durationSec` (timed holds, with `"metric": "time"` on the exercise), `warmup: true`, `note`. `restSec` starts the rest timer after each ticked set. `bodyweight: true` shows BW.
@@ -39,3 +40,14 @@ The custom order is saved in `localStorage` key `tt.order.v1` as `{ [workoutId]:
 
 ## Service worker updates
 From tt-v2 the service worker does not call `skipWaiting()` or `clients.claim()`, so a new version waits until the app is fully closed and applies on the next open. The app never reloads itself.
+
+
+## Mobility warm-up and cool-down (added 13 Dec 2026)
+Every gym workout in plan.json starts with a `mobility` block (`id: "mob-warmup"`, `phase: "warmup"`, ~8 min) and ends with one (`id: "mob-cooldown"`, `phase: "cooldown"`, ~9 min). They replace the Pliability app.
+- Block shape: `{ type: "mobility", id, phase, name, estSec, items: [{ name, sec, sides?: 2, reps?: "10 reps", cue }] }`. `sec` is per side; `sides: 2` runs left then right.
+- UI: a card with a **Start guided flow** button (bottom timer bar runs prep 5 s, then each move, left/right sides, Pause, Skip, Stop; each move is ticked automatically when its timer finishes), a ▶ on every move to time just that one, and a manual tick per move (plus Tick all).
+- Pinned: the warm-up is always first and the cool-down always last; they are not part of Reorder exercises and are never saved in `tt.order.v1`.
+- Storage: `session.blocks["mob-warmup"].items = { "<index>": { doneAt, via: "timer" | "manual" } }`. Nothing is written to `session.sets`, so set prefill/last-time logic is not involved.
+- Export rows: one row per ticked move, `kind` = `warmup-mobility` or `cooldown`, `block` = `mob-warmup`/`mob-cooldown`, `set` = move number, `duration_s` = planned seconds (both sides), `logged_at` = tick time, `note` = reps / each side / timed or ticked. The existing `warmup` kind still means the lifting warm-up sets.
+- `estMin` (workout field, or per-week `patch.estMin`): planned door-to-door minutes (about 90), shown above the first card. Parking limit is 1 h 55 for the whole visit.
+

@@ -25,19 +25,27 @@ let reorderMode = false;
 const REPLACED_BLOCKS = { hlr: 'fl-neg' }; // Hanging Leg Raise -> Inverted hang → front lever negative (9 Dec 2026)
 
 // Blocks of a workout in the user's custom order (unknown/new blocks keep plan order at the end).
+// Mobility warm-up is pinned first and the cool-down last: they are not reorderable and never stored in tt.order.v1.
+function isMob(b) { return !!b && b.type === 'mobility'; }
 function orderedBlocks(w) {
+  const head = w.blocks.filter((b) => isMob(b) && b.phase !== 'cooldown');
+  const tail = w.blocks.filter((b) => isMob(b) && b.phase === 'cooldown');
+  return head.concat(orderedMiddle(w, w.blocks.filter((b) => !isMob(b))), tail);
+}
+function movableBlocks(w) { return orderedBlocks(w).filter((b) => !isMob(b)); }
+function orderedMiddle(w, blocks) {
   const saved = OrderStore.load()[w.id];
-  if (!Array.isArray(saved) || !saved.length) return w.blocks;
-  const byId = new Map(w.blocks.map((b) => [b.id, b]));
+  if (!Array.isArray(saved) || !saved.length) return blocks;
+  const byId = new Map(blocks.map((b) => [b.id, b]));
   const out = [];
   // A replaced exercise keeps its old spot in a saved order (old block id -> new block id).
   for (const raw of saved) { const id = REPLACED_BLOCKS[raw] || raw; if (byId.has(id)) { out.push(byId.get(id)); byId.delete(id); } }
-  for (const b of w.blocks) if (byId.has(b.id)) out.push(b);
+  for (const b of blocks) if (byId.has(b.id)) out.push(b);
   return out;
 }
 function moveBlock(blockId, dir) {
   const w = workoutById(viewWorkoutId); if (!w) return;
-  const ids = orderedBlocks(w).map((b) => b.id);
+  const ids = movableBlocks(w).map((b) => b.id);
   const i = ids.indexOf(blockId), j = i + dir;
   if (i < 0 || j < 0 || j >= ids.length) return;
   [ids[i], ids[j]] = [ids[j], ids[i]];
@@ -48,8 +56,9 @@ function moveBlock(blockId, dir) {
 }
 function reorderBar(blockId, w) {
   if (!reorderMode) return '';
-  const ids = orderedBlocks(w).map((b) => b.id);
+  const ids = movableBlocks(w).map((b) => b.id);
   const i = ids.indexOf(blockId);
+  if (i < 0) return ''; // pinned mobility blocks
   return `<div class="reorder"><span class="muted small">${i + 1} of ${ids.length}</span>
     <button data-act="move" data-block="${esc(blockId)}" data-dir="-1" ${i <= 0 ? 'disabled' : ''} aria-label="Move up">↑ Up</button>
     <button data-act="move" data-block="${esc(blockId)}" data-dir="1" ${i >= ids.length - 1 ? 'disabled' : ''} aria-label="Move down">↓ Down</button></div>`;
@@ -87,6 +96,7 @@ function applyWeekPatch(base, patch) {
   if (!patch) return base;
   const w = JSON.parse(JSON.stringify(base));
   if (patch.subtitle) w.subtitle = patch.subtitle;
+  if (patch.estMin) w.estMin = patch.estMin;
   for (const [key, p] of Object.entries(patch.blocks || {})) {
     const [bid, exid] = key.split('/');
     const bi = w.blocks.findIndex((b) => b.id === bid); if (bi < 0) continue;
@@ -289,6 +299,7 @@ function render() {
   let html = '';
   const wk = weekInfo(weekNumFor(viewDate));
   if (wk && wk.note && !sess) html += `<div class="weeknote ${wk.light ? 'light' : ''}"><b>Week ${wk.n} · ${esc(wk.theme)}</b> ${esc(wk.note)}</div>`;
+  if (w.estMin && !(sess && sess.startedAt)) html += planTimeHtml(w);
   if (db.current && !currentFor(w.id)) {
     html += `<div class="banner">Unfinished ${esc(db.current.workoutTitle)} (${esc(db.current.date)}) is still open. Use ⋯ → Discard to clear it.</div>`;
   }
@@ -304,6 +315,66 @@ function render() {
   if (sess && sess.startedAt && !reorderMode) html += `<button class="finish" data-act="finish">Finish workout</button>`;
   main.innerHTML = html;
   updateClock();
+}
+
+// ---------- mobility blocks (guided warm-up / cool-down flows) ----------
+// plan.json block: { type:'mobility', id:'mob-warmup'|'mob-cooldown', phase:'warmup'|'cooldown', name, estSec, items:[{name, sec, sides?, reps?, cue}] }.
+// Progress lives in sess.blocks[blockId].items = { "<index>": { doneAt, via:'timer'|'manual' } } (separate from sess.sets, so set prefill/export logic is untouched).
+function mobMin(b) { return b ? Math.round((b.estSec || 0) / 60) : 0; }
+function planTimeHtml(w) {
+  const wu = w.blocks.find((b) => isMob(b) && b.phase !== 'cooldown'), cd = w.blocks.find((b) => isMob(b) && b.phase === 'cooldown');
+  const a = mobMin(wu), c = mobMin(cd);
+  return `<div class="plantime">Plan: about ${w.estMin} min door to door = ${a} min mobility warm-up + ${Math.max(0, w.estMin - a - c)} min lifting and conditioning + ${c} min cool-down. Parking limit 1 h 55.</div>`;
+}
+function mobDetail(it) { return (it.reps ? it.reps + ' · ' : '') + (it.sides === 2 ? `${it.sec} s each side` : it.sec + ' s'); }
+function mobilityHtml(b, sess) {
+  const done = (sess?.blocks[b.id] || {}).items || {};
+  const n = b.items.length, nd = b.items.filter((_, i) => done[i]?.doneAt).length;
+  const cool = b.phase === 'cooldown';
+  const running = !!(timer && timer.kind === 'flow' && timer.blockId === b.id && !timer.endedAt);
+  const rows = b.items.map((it, i) => {
+    const d = done[i]?.doneAt;
+    return `<div class="mobitem ${d ? 'isdone' : ''}"><button class="mobplay" data-act="mob-item" data-block="${b.id}" data-i="${i}" aria-label="Time ${esc(it.name)}">▶</button>
+      <div class="mobtxt"><b>${esc(it.name)}</b><div class="mobdet">${esc(mobDetail(it))}</div><div class="mobcue">${esc(it.cue || '')}</div></div>
+      <button class="done" data-act="mob-tick" data-block="${b.id}" data-i="${i}" aria-label="Mark ${esc(it.name)} done">${d ? '✓' : ''}</button></div>`;
+  }).join('');
+  return `<section class="card mob ${cool ? 'cooldown' : 'warmup'} ${nd === n ? 'complete' : ''}" data-block="${b.id}"><div class="ss-label mobl">${cool ? 'Cool-down · stretch + breathe' : 'Warm-up · mobility'}</div><h3>${esc(b.name)}</h3>
+    <div class="meta">${n} moves · about ${mobMin(b)} min · ${nd}/${n} done</div>
+    <button class="condbtn" data-act="mob-flow" data-block="${b.id}">${running ? 'Flow running' : nd === n ? '↻ Run the flow again' : nd ? '▶ Continue guided flow' : '▶ Start guided flow'}</button>
+    <div class="mobitems">${rows}</div>
+    <div class="mobfoot"><button data-act="mob-all" data-block="${b.id}">Tick all</button></div></section>`;
+}
+function mobPhases(b, indices) {
+  const ph = [];
+  for (const i of indices) {
+    const it = b.items[i], sides = it.sides || 1;
+    ph.push({ kind: 'prep', item: i, sec: 5 });
+    for (let s = 0; s < sides; s++) ph.push({ kind: 'work', item: i, side: sides === 2 ? (s === 0 ? 'L' : 'R') : null, sec: it.sec || 30, last: s === sides - 1 });
+  }
+  return ph;
+}
+function startMobFlow(blockId, only) {
+  const b = findBlock(blockId); if (!isMob(b)) return;
+  const sess = ensureSession(viewWorkoutId); if (!sess) return;
+  const done = blockResult(sess, b.id).items || {};
+  let idx = only != null ? [only] : b.items.map((_, i) => i).filter((i) => !done[i]?.doneAt);
+  if (!idx.length) idx = b.items.map((_, i) => i);
+  startClock(sess); save();
+  timer = { kind: 'flow', blockId, start: Date.now(), phases: mobPhases(b, idx), lastPhase: -1, marked: {}, skipped: {}, pausedAt: null };
+  keepAwake(true); render(); renderTimer();
+}
+function mobTick(blockId, i) {
+  const s = ensureSession(viewWorkoutId); if (!s) return;
+  const items = (blockResult(s, blockId).items ||= {});
+  if (items[i]?.doneAt) delete items[i]; else items[i] = { doneAt: isoLocal(Date.now()), via: 'manual' };
+  startClock(s); save(); render();
+}
+function mobTickAll(blockId) {
+  const b = findBlock(blockId); if (!isMob(b)) return;
+  const s = ensureSession(viewWorkoutId); if (!s) return;
+  const items = (blockResult(s, blockId).items ||= {});
+  b.items.forEach((_, i) => { if (!items[i]?.doneAt) items[i] = { doneAt: isoLocal(Date.now()), via: 'manual' }; });
+  startClock(s); save(); render();
 }
 
 function summaryHtml(s) {
@@ -334,6 +405,7 @@ function warmupStrip(b, sess) {
   return `<div class="warmup">${prep}${rows ? `<div class="sets wuramps">${rows}</div>` : ''}</div>`;
 }
 function renderBlock(b, sess) {
+  if (b.type === 'mobility') return mobilityHtml(b, sess);
   if (b.type === 'strength') return `<section class="card ${blockComplete(b, sess) ? 'complete' : ''}" data-block="${b.id}">${warmupStrip(b, sess)}${exerciseHtml(b, b, sess)}</section>`;
   if (b.type === 'superset') {
     return `<section class="card ${blockComplete(b, sess) ? 'complete' : ''}" data-block="${b.id}"><div class="ss-label">${esc(b.name)}${b.restSec ? ` · rest ${fmtClock(b.restSec)} after each round` : ''}</div>${b.exercises.map((ex) => `<div class="ss-ex">${exerciseHtml(b, ex, sess)}</div>`).join('')}</section>`;
@@ -599,6 +671,40 @@ function renderTimer() {
       label += ' done'; clock = '✓';
       btns = `<button data-tact="skip" class="primary">Close</button>`;
     } else if (left <= 3 && t.lastTick !== Math.ceil(left)) { t.lastTick = Math.ceil(left); cue('tick'); }
+  } else if (t.kind === 'flow') {
+    const fb = findBlock(t.blockId);
+    const nowE = t.pausedAt || now, el_ = (nowE - t.start) / 1000;
+    const ends = []; let acc = 0, idx = -1, into = 0;
+    t.phases.forEach((p, i) => { acc += p.sec; ends.push(acc); if (idx === -1 && el_ < acc) { idx = i; into = el_ - (acc - p.sec); } });
+    const fs = currentFor(viewWorkoutId); let changed = false;
+    t.phases.forEach((p, i) => { // a move is ticked automatically when its last timed phase completes
+      if (p.kind === 'work' && p.last && el_ >= ends[i] && !t.marked[p.item]) {
+        t.marked[p.item] = true;
+        if (fs && !t.skipped[p.item]) { const items = (blockResult(fs, t.blockId).items ||= {}); if (!items[p.item]?.doneAt) { items[p.item] = { doneAt: isoLocal(t.start + ends[i] * 1000), via: 'timer' }; changed = true; } }
+      }
+    });
+    if (changed) { save(); render(); }
+    const order = [...new Set(t.phases.map((p) => p.item))];
+    if (idx === -1) {
+      if (!t.endedAt) { t.endedAt = now; cue('end'); }
+      cls += ' work'; label = fb?.phase === 'cooldown' ? 'Cool-down done' : 'Warm-up done'; main = 'Flow complete'; clock = '✓'; prog = 1;
+      btns = `<button data-tact="skip" class="primary">Close</button>`;
+    } else {
+      const p = t.phases[idx], it = fb.items[p.item];
+      const nx = p.kind === 'prep' ? null : t.phases.slice(idx + 1).find((q) => q.kind === 'work' && (q.item !== p.item || q.side !== p.side));
+      const nxName = nx ? fb.items[nx.item].name + (nx.item === p.item && nx.side ? ' · right side' : '') : '';
+      const pos = `${fb.phase === 'cooldown' ? 'Cool-down' : 'Warm-up'} · move ${order.indexOf(p.item) + 1} of ${order.length}`;
+      if (p.kind === 'prep') { cls += ' prep'; label = pos + ' · get ready'; main = esc(it.name); sub = esc(mobDetail(it)); }
+      else { cls += ' work'; label = pos; main = esc(it.name) + (p.side ? ' · ' + (p.side === 'L' ? 'LEFT' : 'RIGHT') + ' side' : ''); sub = esc((it.reps ? it.reps + ' · ' : '') + (it.cue || '')); }
+      if (p.kind !== 'prep') { if (nxName) sub += (sub ? ' · ' : '') + 'next: ' + esc(nxName); else sub += (sub ? ' · ' : '') + 'last move'; }
+      if (t.pausedAt) label += ' · paused';
+      clock = fmtClock(Math.ceil(p.sec - into)); prog = into / p.sec;
+      btns = `<button data-tact="flow-pause">${t.pausedAt ? '▶ Resume' : '❚❚ Pause'}</button><button data-tact="flow-skip">Skip ›</button><button data-tact="skip">Stop</button>`;
+      if (!t.pausedAt) {
+        if (t.lastPhase !== idx) { t.lastPhase = idx; cue(p.kind === 'prep' ? 'tick' : 'go'); flash(); }
+        else if (p.sec - into <= 3 && p.sec >= 10 && t.lastSec !== Math.ceil(p.sec - into)) { t.lastSec = Math.ceil(p.sec - into); cue('tick'); }
+      }
+    }
   } else if (t.kind === 'fortime') {
     cls += ' work'; label = 'Stopwatch'; main = esc(findBlock(t.blockId)?.name || '');
     clock = fmtClock((now - t.start) / 1000);
@@ -856,6 +962,14 @@ document.addEventListener('click', (e) => {
     const i = btn.dataset.i;
     if (doneP[i]) delete doneP[i]; else doneP[i] = isoLocal(Date.now());
     save(); render();
+  } else if (act === 'mob-flow') {
+    startMobFlow(btn.dataset.block); return;
+  } else if (act === 'mob-item') {
+    startMobFlow(btn.dataset.block, +btn.dataset.i); return;
+  } else if (act === 'mob-tick') {
+    mobTick(btn.dataset.block, btn.dataset.i);
+  } else if (act === 'mob-all') {
+    mobTickAll(btn.dataset.block);
   } else if (act === 'adj') {
     adjustSet(btn.dataset.key, btn.dataset.field, +btn.dataset.d);
   } else if (act === 'finish') {
@@ -951,7 +1065,7 @@ function hasLaterWork(b, idx) {
   const ob = orderedBlocks(w);
   const bi = ob.indexOf(b);
   const moreInBlock = blockExercises(b).some((x) => x.sets.length > idx + 1);
-  return moreInBlock || bi < ob.length - 1;
+  return moreInBlock || ob.slice(bi + 1).some((x) => !(isMob(x) && x.phase === 'cooldown')); // no rest timer after the last work set before the cool-down
 }
 function adjustSet(key, field, d) {
   const s = ensureSession(viewWorkoutId); if (!s) return;
@@ -997,6 +1111,21 @@ function onTimerAction(a) {
     else if (a === 'hold-again') { startHold(t.key, t.side); return; }
     else if (a === 'skip') { timer = null; }
     renderTimer(); return;
+  }
+  if (timer.kind === 'flow') {
+    const t = timer;
+    if (a === 'flow-pause') { if (t.pausedAt) { t.start += Date.now() - t.pausedAt; t.pausedAt = null; } else t.pausedAt = Date.now(); renderTimer(); return; }
+    if (a === 'flow-skip') { // jump to the end of the current move; it is not ticked
+      const nowE = t.pausedAt || Date.now(), el_ = (nowE - t.start) / 1000;
+      let acc = 0, cur = -1, endAt = 0;
+      t.phases.forEach((p) => { acc += p.sec; if (cur === -1 && el_ < acc) cur = p; });
+      if (cur !== -1) {
+        const item = cur.item; acc = 0;
+        t.phases.forEach((p) => { acc += p.sec; if (p.item === item) endAt = acc; });
+        t.skipped[item] = true; t.start = nowE - endAt * 1000; t.lastPhase = -1;
+      }
+      renderTimer(); return;
+    }
   }
   if (a === 'plus') { timer.dur += 30; }
   else if (a === 'skip') { timer = null; if (!db.current) keepAwake(false); }
@@ -1052,7 +1181,15 @@ function exportRows() {
     }
     const w = s.planSnapshot || workoutById(s.workoutId);
     for (const [bid, r] of Object.entries(s.blocks || {})) {
-      const b = w?.blocks.find((x) => x.id === bid) || { name: bid };
+      const b = w?.blocks.find((x) => x.id === bid) || (workoutById(s.workoutId)?.blocks || []).find((x) => x.id === bid) || { name: bid };
+      if (b.type === 'mobility' && r.items) { // guided mobility warm-up / cool-down: one row per ticked move
+        for (const [i, x] of Object.entries(r.items)) {
+          if (!x.doneAt) continue;
+          const it = (b.items || [])[+i] || {};
+          rows.push(Object.assign({}, base, { block: bid, item: it.name || ('move ' + (+i + 1)), kind: b.phase === 'cooldown' ? 'cooldown' : 'warmup-mobility', set: +i + 1, weight_kg: '', reps: '', duration_s: it.sec ? it.sec * (it.sides || 1) : '', distance_m: '', calories: '', logged_at: x.doneAt, done: true, note: [it.reps, it.sides === 2 && !/per side|each/.test(it.reps || '') ? 'each side' : '', x.via === 'timer' ? 'timed' : 'ticked'].filter(Boolean).join(' · ') }));
+        }
+        continue;
+      }
       if (r.minutes) for (const [m, x] of Object.entries(r.minutes)) {
         if (!x.doneAt) continue;
         const slot = b.slots ? b.slots[(+m - 1) % b.slots.length] : {};

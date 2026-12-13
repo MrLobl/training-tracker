@@ -12,6 +12,8 @@ const Storage = {
 };
 
 const db = Object.assign({ sessions: [], current: null, settings: { sound: true } }, Storage.load());
+// Never hang or crash on odd stored data (14 Dec 2026): keep whatever is stored, just make sure the in-memory list is a list.
+if (!Array.isArray(db.sessions)) db.sessions = [];
 const save = () => Storage.save(db);
 
 // Custom exercise order per workout, stored separately from logs (key tt.order.v1).
@@ -1545,7 +1547,7 @@ function fitbodSessions() {
   if (fitbodCache) return fitbodCache;
   const data = FitbodStore.load();
   const out = [];
-  if (data) for (const s of data.sessions) {
+  if (data && Array.isArray(data.sessions) && Array.isArray(data.exercises)) for (const s of data.sessions) {
     const t0 = Date.parse(s.id); let prev = t0;
     const sets = s.sets.map((x) => {
       const t = x[8] == null ? prev : t0 + x[8] * 1000; prev = t;
@@ -1715,18 +1717,63 @@ window.addEventListener('online', () => syncRun(false));
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncRun(false); });
 
 // ---------- boot ----------
+// Boot that always ends with something on screen (14 Dec 2026): plan.json is fetched with a ~4 s timeout and falls back to
+// the offline copy; any error is shown instead of leaving "Loading…". Stored logs (localStorage) are never changed here.
+const BOOT_NET_TIMEOUT_MS = 4000;
+function withTimeout(promise, ms) {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('timeout')), ms);
+    promise.then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
+  });
+}
+async function cachedJson(name) {
+  try {
+    if (!('caches' in window)) return null;
+    const r = await caches.match(name, { ignoreSearch: true }) || await caches.match('./' + name, { ignoreSearch: true });
+    return r ? await r.json() : null;
+  } catch { return null; }
+}
+async function loadPlanJson() {
+  const fromNet = fetch('plan.json', { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error('plan.json HTTP ' + r.status); return r.json(); });
+  try { return await withTimeout(fromNet, BOOT_NET_TIMEOUT_MS); }
+  catch (e) {
+    const c = await cachedJson('plan.json');
+    if (c) { fromNet.catch(() => {}); return c; }
+    return await withTimeout(fromNet, 15000); // nothing cached yet: give the network a bit longer, then show the error
+  }
+}
+function showBootError(err, where) {
+  const msg = (err && (err.message || err.name)) || String(err);
+  try {
+    const t = document.querySelector('#wtitle'); if (t && (t.textContent === 'Loading…' || where === 'boot')) t.textContent = 'Could not load';
+    const main = document.querySelector('#main');
+    if (main) main.innerHTML = `<div class="card" id="booterr"><div class="big-num">Something went wrong</div>
+      <p>The app could not ${where === 'render' ? 'show the workout' : 'load the plan'}. Your logged workouts are safe on this phone.</p>
+      <p class="muted small">Error: ${String(msg).replace(/[<>&]/g, '')}</p>
+      <button class="primary" onclick="location.reload()">Try again</button></div>`;
+  } catch {}
+}
+window.addEventListener('error', (e) => { if (document.querySelector('#wtitle')?.textContent === 'Loading…') showBootError(e.error || e.message, 'boot'); });
+window.addEventListener('unhandledrejection', (e) => { if (document.querySelector('#wtitle')?.textContent === 'Loading…') showBootError(e.reason, 'boot'); });
+const renderUnsafe = render;
+render = function () {
+  try { return renderUnsafe(); }
+  catch (e) { console.error(e); showBootError(e, 'render'); }
+};
 async function boot() {
-  const res = await fetch('plan.json', { cache: 'no-cache' });
-  plan = await res.json();
+  try {
+    plan = await loadPlanJson();
+    if (!plan || !Array.isArray(plan.workouts)) throw new Error('plan.json is not a valid plan');
+  } catch (e) { showBootError(e, 'boot'); return; }
   const today = new Date();
   // Resume an unfinished session from another day only if it is today's; otherwise show today.
   viewDate = today;
   viewWorkoutId = scheduledWorkoutId(today);
   render();
-  renderSyncUI(); syncRun(false); setInterval(() => syncRun(false), 60000);
+  try { renderSyncUI(); syncRun(false); setInterval(() => syncRun(false), 60000); } catch (e) { console.error(e); }
   setInterval(() => { updateClock(); renderTimer(); }, 250);
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.register('sw.js').then((r) => r.update()).catch(() => {});
   }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && db.current) keepAwake(true); });
 }

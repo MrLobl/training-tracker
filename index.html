@@ -66,6 +66,15 @@
     <div id="weeklist"></div>
   </dialog>
 
+  <dialog id="notedlg">
+    <h2 id="notetitle">Note</h2>
+    <textarea id="notetext" rows="3" maxlength="500" placeholder="e.g. shoulder felt sore, paused reps, machine was taken"></textarea>
+    <div class="menulist">
+      <button data-note="save" class="primary">Save note</button>
+      <button data-note="clear" class="danger">Clear note</button>
+      <button data-note="close">Cancel</button>
+    </div>
+  </dialog>
   <dialog id="sync">
     <h2>Cloud sync</h2>
     <p class="muted small">Sends each finished workout to your private GitHub repo so your coaches can read it. The token stays only on this phone.</p>

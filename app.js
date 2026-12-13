@@ -403,8 +403,11 @@ function warmupStrip(b, sess) {
     const st = sess?.sets[key];
     const v = st || p;
     const isBW = v.weightKg == null;
-    return `<div class="set ${st?.doneAt ? 'isdone' : ''}"><div class="n w">${esc(p.label || 'W' + (n + 1))}</div>${stepper(key, 'weightKg', v.weightKg ?? null, isBW ? '' : 'kg', weightStep(v.weightKg, b), isBW ? 'BW' : fmtKg(v.weightKg))}${stepper(key, 'reps', v.reps ?? null, 'reps', 1)}
-      <button class="done" data-act="toggle" data-key="${key}" aria-label="Mark warm-up ${n + 1} done">${st?.doneAt ? '✓' : ''}</button></div>`;
+    const label = p.label || 'W' + (n + 1);
+    const noteRow = st?.userNote ? `<div class="setnoterow"><div></div><div class="usernote" data-act="set-note" data-key="${key}">📝 ${esc(st.userNote)}</div></div>` : '';
+    return `<div class="set ${st?.doneAt ? 'isdone' : ''}"><div class="n w">${esc(label)}</div>${stepper(key, 'weightKg', v.weightKg ?? null, isBW ? '' : 'kg', weightStep(v.weightKg, b), isBW ? 'BW' : fmtKg(v.weightKg))}${stepper(key, 'reps', v.reps ?? null, 'reps', 1)}
+      <button class="notebtn ${st?.userNote ? 'hasnote' : ''}" data-act="set-note" data-key="${key}" aria-label="Note for warm-up ${esc(label)}">✎</button>
+      <button class="done" data-act="toggle" data-key="${key}" aria-label="Mark warm-up ${n + 1} done">${st?.doneAt ? '✓' : ''}</button></div>${noteRow}`;
   }).join('');
   return `<div class="warmup">${prep}${rows ? `<div class="sets wuramps">${rows}</div>` : ''}</div>`;
 }
@@ -449,13 +452,16 @@ function exerciseHtml(block, ex, sess) {
     const sideNote = sides && (sides.L != null || sides.R != null) ? `<div class="set"><div></div><div class="note">Held: L ${sides.L ?? '–'} s · R ${sides.R ?? '–'} s</div></div>` : '';
     return `<div class="set ${timed ? 'timed' : ''}${eachSide ? ' sides' : ''} ${done ? 'isdone' : ''} ${key === nextKey ? 'setnext' : ''}">
       <div class="n ${p.warmup ? 'w' : ''}">${label}</div>${mid}${timeBtn}
+      <button class="notebtn ${st?.userNote ? 'hasnote' : ''}" data-act="set-note" data-key="${key}" aria-label="Note for set ${label}">✎</button>
       <button class="done" data-act="toggle" data-key="${key}" aria-label="Mark set ${label} done">${done ? '✓' : ''}</button></div>
+      ${st?.userNote ? `<div class="setnoterow"><div></div><div class="usernote" data-act="set-note" data-key="${key}">📝 ${esc(st.userNote)}</div></div>` : ''}
       ${notes ? `<div class="set"><div></div><div class="note">${esc(notes)}</div></div>` : ''}${sideNote}`;
   }).join('');
   const restTxt = block.type === 'strength' && block.restSec ? ` · rest ${fmtClock(block.restSec)}` : '';
   const lastTxt = last ? `Last: ${last.sets.map(fmtSetShort).join(', ')}` : '';
+  const lastNotes = last ? last.sets.filter((x) => x.userNote).map((x) => `${x.warmup ? 'warm-up' : 'set'} “${x.userNote}”`) : [];
   return `<h3>${esc(ex.name)}</h3><div class="meta">${ex.sets.filter((s) => !s.warmup).length} work sets${restTxt}${ex.note ? ' · ' + esc(ex.note) : ''}${matchAllPill(block, ex, sess, metric)}</div>
-    ${lastTxt ? `<div class="last">${esc(lastTxt)}</div>` : ''}<div class="sets">${rows}</div>`;
+    ${lastTxt ? `<div class="last">${esc(lastTxt)}</div>` : ''}${lastNotes.length ? `<div class="last">Last notes: ${esc(lastNotes.join('; '))}</div>` : ''}<div class="sets">${rows}</div>`;
 }
 function fmtShortDate(ds) { const [y, m, d] = ds.split('-'); return `${+d}/${+m}`; }
 function fmtSetShort(s) {
@@ -548,7 +554,7 @@ function conditioningHtml(b, sess) {
       ${r.timeSec != null ? `<div class="result">Time: ${fmtClock(r.timeSec)}</div>` : ''}
       <div class="score">${(b.log || []).map((l) => `<label>${esc(l.label)}<input type="number" inputmode="numeric" data-act="score" data-block="${b.id}" data-field="${l.key}" value="${r[l.key] ?? ''}"></label>`).join('')}</div>`;
   }
-  return `<section class="card cond" data-block="${b.id}"><div class="ss-label">Conditioning</div><h3>${esc(b.name)}</h3>${body}</section>`;
+  return `<section class="card cond" data-block="${b.id}"><div class="ss-label">Conditioning</div><h3>${esc(b.name)}</h3>${body}${blockNoteHtml(b, sess)}</section>`;
 }
 
 // ---------- session clock ----------
@@ -1170,21 +1176,23 @@ function onMenu(a) {
 
 function allSessions() { return db.current ? [...db.sessions, Object.assign({ unfinished: true }, db.current)] : [...db.sessions]; }
 
+const joinNote = (planNote, userNote) => [planNote, userNote ? 'Note: ' + userNote : ''].filter(Boolean).join(' · ');
 // Flat rows: one per logged set / conditioning item, with session start/end for HR matching.
 function exportRows() {
   const rows = [];
   for (const s of allSessions()) {
     const base = { session_id: s.id, date: s.date, workout: s.workoutTitle, session_start: s.startedAt || '', session_end: s.endedAt || '', unfinished: !!s.unfinished };
     for (const st of Object.values(s.sets)) {
-      if (!st.doneAt && st.weightKg == null && st.reps == null) continue;
+      if (!st.doneAt && st.weightKg == null && st.reps == null && st.durationSec == null && !st.userNote) continue;
       rows.push(Object.assign({}, base, {
         block: st.blockId, item: st.exercise, kind: st.warmup ? 'warmup' : 'work', set: setLabelFor(s, st),
         weight_kg: st.weightKg ?? '', reps: st.reps ?? '', duration_s: st.durationSec ?? '', distance_m: '', calories: '',
-        logged_at: st.doneAt || '', done: !!st.doneAt, note: st.note || '',
+        logged_at: st.doneAt || '', done: !!st.doneAt, note: joinNote(st.note, st.userNote),
       }));
     }
     const w = s.planSnapshot || workoutById(s.workoutId);
     for (const [bid, r] of Object.entries(s.blocks || {})) {
+      const rowsBefore = rows.length;
       const b = w?.blocks.find((x) => x.id === bid) || (workoutById(s.workoutId)?.blocks || []).find((x) => x.id === bid) || { name: bid };
       if (b.type === 'mobility' && r.items) { // guided mobility warm-up / cool-down: one row per ticked move
         for (const [i, x] of Object.entries(r.items)) {
@@ -1211,6 +1219,10 @@ function exportRows() {
       if (b.type === 'fortime' && r.timeSec != null) {
         const extra = (b.log || []).map((l) => (r[l.key] != null ? `${l.label} ${r[l.key]}` : '')).filter(Boolean).join('; ');
         rows.push(Object.assign({}, base, { block: bid, item: b.name, kind: 'for_time', set: 1, weight_kg: '', reps: '', duration_s: r.timeSec, distance_m: b.distanceM ?? '', calories: '', logged_at: r.endedAt || '', done: true, note: extra }));
+      }
+      if (r.note) { // conditioning block note (14 Dec 2026): added to this block's rows, or its own row if nothing was logged
+        if (rows.length > rowsBefore) { for (let q = rowsBefore; q < rows.length; q++) rows[q].note = joinNote(rows[q].note, r.note); }
+        else rows.push(Object.assign({}, base, { block: bid, item: b.name || bid, kind: 'block-note', set: '', weight_kg: '', reps: '', duration_s: '', distance_m: '', calories: '', logged_at: '', done: false, note: 'Note: ' + r.note }));
       }
     }
   }
@@ -1586,7 +1598,7 @@ function appHistorySessions() {
   return allSessions().map((s) => {
     const sets = Object.values(s.sets).filter((x) => x.doneAt).map((x) => ({
       t: Date.parse(x.doneAt), exercise: x.exercise, reps: x.reps ?? null, weightKg: x.weightKg ?? null,
-      durationSec: x.durationSec ?? null, distanceM: null, warmup: !!x.warmup, note: x.note || '', idx: x.idx }));
+      durationSec: x.durationSec ?? null, distanceM: null, warmup: !!x.warmup, note: x.note || '', userNote: x.userNote || '', idx: x.idx }));
     sets.sort((a, b) => a.t - b.t);
     return { source: 'app', id: 'app:' + s.id, title: s.workoutTitle, date: s.date, start: s.startedAt, end: s.endedAt, unfinished: !!s.unfinished, sets };
   });
@@ -1620,6 +1632,84 @@ function lastLoggedSets(exerciseName) {
   cands.sort((a, b) => b.t - a.t);
   return cands[0];
 }
+
+// ---------- notes on sets and conditioning blocks (14 Dec 2026) ----------
+// A set note is stored as sess.sets[key].userNote (st.note stays the plan note, e.g. "per leg"); a conditioning note as
+// sess.blocks[bid].note. Both autosave to tt.v1 and go out with the session on sync and in the export.
+function blockNoteHtml(b, sess) {
+  const n = sess?.blocks?.[b.id]?.note;
+  return `<div class="blocknote"><button class="notebtn wide ${n ? 'hasnote' : ''}" data-act="block-note" data-block="${b.id}">✎ ${n ? 'Edit note' : 'Add note'}</button>${n ? `<div class="usernote" data-act="block-note" data-block="${b.id}">📝 ${esc(n)}</div>` : ''}</div>`;
+}
+let noteTarget = null;
+function noteSessionRead() {
+  if (currentFor(viewWorkoutId)) return db.current;
+  return db.sessions.filter((x) => x.workoutId === viewWorkoutId && x.date === localDateStr(viewDate || new Date())).pop() || null;
+}
+// Where a note is written: the open session, else today's finished session for this workout, else a new session.
+function noteSessionWrite() {
+  if (currentFor(viewWorkoutId)) return db.current;
+  const fin = db.sessions.filter((x) => x.workoutId === viewWorkoutId && x.date === localDateStr(viewDate || new Date())).pop();
+  if (fin && !db.current) return fin;
+  return ensureSession(viewWorkoutId);
+}
+function openNoteDialog(target) {
+  const w = workoutById(viewWorkoutId);
+  const sess = noteSessionRead();
+  let title = 'Note', cur = '';
+  if (target.kind === 'set') {
+    const { ex, idx, p } = findSet(target.key);
+    const lead = typeof idx === 'string';
+    const label = lead ? (p.label || 'W' + (+idx.slice(1) + 1)) : (p.warmup ? 'warm-up' : 'set');
+    title = `${ex.name} · ${label}`;
+    cur = sess?.sets[target.key]?.userNote || '';
+  } else {
+    const b = w.blocks.find((x) => x.id === target.bid);
+    title = b ? b.name : 'Conditioning';
+    cur = sess?.blocks?.[target.bid]?.note || '';
+  }
+  noteTarget = target;
+  $('#notetitle').textContent = title;
+  $('#notetext').value = cur;
+  $('#notedlg').showModal();
+  setTimeout(() => $('#notetext').focus(), 50);
+}
+function saveNote(text) {
+  if (!noteTarget) return;
+  const t = (text || '').trim();
+  const sess = noteSessionWrite();
+  if (!sess) return;
+  if (noteTarget.kind === 'set') {
+    const key = noteTarget.key;
+    if (sess.sets[key]) {
+      if (t) sess.sets[key].userNote = t; else delete sess.sets[key].userNote;
+    } else if (t && sess === db.current) {
+      const { b, ex, idx, p } = findSet(key);
+      sess.sets[key] = Object.assign({}, prefill(sess, b, ex, idx), {
+        blockId: b.id, exerciseId: ex.id, exercise: ex.name, idx, warmup: !!p.warmup, note: p.note || '',
+        target: { weightKg: p.weightKg ?? null, reps: p.reps ?? null, repsMax: p.repsMax ?? null, durationSec: p.durationSec ?? null },
+        userNote: t,
+      });
+      startClock(sess);
+    }
+  } else {
+    const r = (sess.blocks[noteTarget.bid] ||= {});
+    if (t) r.note = t; else delete r.note;
+    if (sess === db.current && t) startClock(sess);
+  }
+  save();
+}
+$('#main').addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act="set-note"], [data-act="block-note"]'); if (!el) return;
+  e.stopPropagation();
+  if (el.dataset.act === 'set-note') openNoteDialog({ kind: 'set', key: el.dataset.key });
+  else openNoteDialog({ kind: 'block', bid: el.dataset.block });
+}, true);
+$('#notedlg').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-note]'); if (!b) return;
+  if (b.dataset.note === 'save') saveNote($('#notetext').value);
+  else if (b.dataset.note === 'clear') saveNote('');
+  $('#notedlg').close(); noteTarget = null; render();
+});
 
 // ---------- Cloud sync: finished sessions -> private GitHub repo (token stays in this phone's localStorage: tt.sync.v1) ----------
 // One new file per finished session (sessions/<date>_<workout>_<id>.json), created via the GitHub contents API. Never overwrites.

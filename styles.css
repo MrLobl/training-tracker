@@ -220,3 +220,14 @@ dialog#sync input { display: block; width: 100%; box-sizing: border-box; margin:
 .mobfoot { margin-top: 8px; text-align: right; }
 .mobfoot button { padding: 8px 14px; border-radius: 10px; background: var(--card2); color: var(--muted); font-size: 14px; font-weight: 600; }
 
+
+/* Set / block notes (14 Dec 2026) */
+.set { grid-template-columns: 30px 1fr 1fr 40px 56px; }
+.set.timed { grid-template-columns: 30px 1fr 76px 40px 56px; }
+.notebtn { min-height: 48px; border-radius: 12px; background: rgba(255,255,255,.04); color: var(--muted); font-size: 20px; border: 1px solid var(--line); padding: 0; }
+.notebtn.hasnote { color: #ffd166; border-color: #ffd166; background: rgba(255,209,102,.12); }
+.notebtn.wide { min-height: 40px; padding: 0 14px; font-size: 15px; font-weight: 700; }
+.setnoterow { display: grid; grid-template-columns: 30px 1fr; gap: 6px; margin-top: -2px; }
+.usernote { font-size: 14px; color: #ffd166; padding: 2px 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.blocknote { margin-top: 10px; display: grid; gap: 4px; justify-items: start; }
+#notedlg textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 17px; padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: #0f1a26; color: var(--text); margin: 6px 0 10px; resize: vertical; }

@@ -1,5 +1,5 @@
 // Offline cache. Bump VERSION when app files change.
-const VERSION = 'tt-v15';
+const VERSION = 'tt-v16';
 const NET_TIMEOUT_MS = 4000;
 const SHELL = ['./', './index.html', './styles.css', './app.js', './plan.json', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',

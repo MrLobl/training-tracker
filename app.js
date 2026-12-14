@@ -1414,6 +1414,7 @@ function onMenu(a) {
   else if (a === 'export-json') exportLog('json');
   else if (a === 'copy-session') copyLog('session');
   else if (a === 'copy-all') copyLog('all');
+  else if (a === 'copy-log') copyLog('export');
   else if (a === 'export-csv') exportLog('csv');
   else if (a === 'history') { showHistory(); }
   else if (a === 'sync') { openSync(); }
@@ -1508,19 +1509,25 @@ function toCSV(rows) {
 }
 async function exportLog(fmt) {
   const stamp = localDateStr();
-  let blob, name;
+  let text, type, name;
   if (fmt === 'json') {
     const data = { app: 'training-tracker', schemaVersion: 1, exportedAt: isoLocal(Date.now()), sessions: allSessions(), rows: exportRows() };
     // .txt + text/plain so iOS chat apps accept the attachment; content is the same JSON.
-    blob = new Blob([JSON.stringify(data, null, 2)], { type: 'text/plain' }); name = `training-log-${stamp}.txt`;
+    text = JSON.stringify(data, null, 2); type = 'text/plain'; name = `training-log-${stamp}.txt`;
   } else {
-    blob = new Blob([toCSV(exportRows())], { type: 'text/csv' }); name = `training-log-${stamp}.csv`;
+    text = toCSV(exportRows()); type = 'text/csv'; name = `training-log-${stamp}.csv`;
   }
-  const file = new File([blob], name, { type: blob.type });
+  const file = new File([text], name, { type });
   $('#menu').close();
+  // Share the file only: no title/text, because some receiving apps take that text (the file name) instead of the file (15 Dec 2026).
   try {
-    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; }
+    if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); return; }
   } catch (err) { if (err && err.name === 'AbortError') return; }
+  // File sharing unsupported or failed: share the full log as text.
+  try {
+    if (navigator.share) { await navigator.share({ text }); return; }
+  } catch (err) { if (err && err.name === 'AbortError') return; }
+  const blob = new Blob([text], { type });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
@@ -1565,9 +1572,11 @@ function toast(msg) {
 }
 async function copyLog(which) {
   $('#menu').close();
-  const data = which === 'all' ? fullLogData() : sessionLogData();
-  if (which !== 'all' && !data.sessions.length) { toast('No session to copy yet'); return; }
-  const ok = await copyText(JSON.stringify(data));
+  const data = which === 'session' ? sessionLogData() : fullLogData();
+  if (which === 'session' && !data.sessions.length) { toast('No session to copy yet'); return; }
+  // 'export' = "Copy log": the same text as the exported .txt file.
+  const ok = await copyText(which === 'export' ? JSON.stringify(data, null, 2) : JSON.stringify(data));
+  if (which === 'export') { toast(ok ? 'Copied' : 'Copy failed. Use Export log instead'); return; }
   toast(ok ? 'Copied, paste it into the chat' : 'Copy failed. Use Export log instead');
 }
 

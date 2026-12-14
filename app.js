@@ -518,43 +518,64 @@ function findSet(key) {
 // ---------- conditioning blocks ----------
 function conditioningHtml(b, sess) {
   const r = sess?.blocks[b.id] || {};
-  let body = '';
-  if (b.type === 'emom') {
+  const run = timer && timer.kind === 'run' && timer.blockId === b.id && !timer.endedAt;
+  const st = blockStatus(b, r);
+  const startLbl = { interval: 'Start intervals', emom: `Start EMOM ${b.minutes}`, amrap: `Start AMRAP ${fmtClock(b.durationSec || 0)}`, steady: `Start ${fmtClock(b.durationSec || 0)} timer`, fortime: 'Start stopwatch' }[b.type] || 'Start';
+  let info = '';
+  if (b.type === 'emom') info = esc(b.note || '');
+  else if (b.type === 'amrap') info = `<ol class="ammoves">${(b.moves || []).map((m) => `<li>${esc(m)}</li>`).join('')}</ol>`;
+  else if (b.type === 'steady') info = `${esc(b.detail || '')} · ${fmtClock(b.durationSec || 0)}`;
+  else info = esc(b.detail || '');
+  const fld = (field, label, unit, val, act = 'blk-total') => `<label class="blkf"><span>${label}</span><input type="number" inputmode="decimal" step="any" min="0" data-act="${act}" data-block="${b.id}" data-field="${field}" value="${val ?? ''}" placeholder="–"><small>${unit}</small></label>`;
+  let fields = '';
+  const tot = r.totals || {};
+  if (b.type === 'amrap') fields = fld('rounds', 'Rounds', 'rounds', r.rounds) + fld('reps', 'Extra reps', 'reps', r.reps);
+  else if (b.type === 'fortime') fields = `<label class="blkf"><span>Time</span><input type="text" inputmode="numeric" data-act="blk-time" data-block="${b.id}" value="${r.timeSec != null ? fmtClock(r.timeSec) : ''}" placeholder="m:ss"><small>auto from timer</small></label>`
+    + (b.log || []).map((l) => `<label class="blkf"><span>${esc(l.label)}</span><input type="number" inputmode="numeric" data-act="score" data-block="${b.id}" data-field="${l.key}" value="${r[l.key] ?? ''}" placeholder="–"></label>`).join('');
+  else fields = fld('cal', 'Total calories', 'cal', tot.cal) + fld('distanceM', 'Total distance', 'm', tot.distanceM);
+  let per = '';
+  if (b.type === 'interval') {
+    const rounds = r.rounds && typeof r.rounds === 'object' ? r.rounds : {};
+    per = Array.from({ length: b.rounds }, (_, i) => {
+      const x = rounds[i + 1] || {};
+      return `<div class="rnd ${x.doneAt ? 'isdone' : ''}"><div class="lbl">Rd ${i + 1}</div>
+        <label class="blkf slim"><input type="number" inputmode="decimal" step="any" min="0" data-act="rnd-cal" data-block="${b.id}" data-rnd="${i + 1}" value="${x.cal ?? ''}" placeholder="cal"><small>cal</small></label>
+        <button class="done" data-act="rnd-done" data-block="${b.id}" data-rnd="${i + 1}" aria-label="Round ${i + 1} done">${x.doneAt ? '✓' : ''}</button></div>`;
+    }).join('');
+  } else if (b.type === 'emom') {
     const mins = r.minutes || {};
-    const rows = Array.from({ length: b.minutes }, (_, i) => {
-      const slot = b.slots[i % b.slots.length];
-      const m = mins[i + 1] || {};
+    per = Array.from({ length: b.minutes }, (_, i) => {
+      const slot = b.slots[i % b.slots.length], m = mins[i + 1] || {};
       return `<div class="rnd ${m.doneAt ? 'isdone' : ''}"><div class="lbl">Min ${i + 1}</div>
         <div><b>${esc(slot.name)}</b><div class="muted small">${esc(slot.detail || '')}</div></div>
-        <button class="done" data-act="emom-min" data-block="${b.id}" data-min="${i + 1}">${m.doneAt ? '✓' : ''}</button></div>`;
+        <button class="done" data-act="emom-min" data-block="${b.id}" data-min="${i + 1}" aria-label="Minute ${i + 1} done">${m.doneAt ? '✓' : ''}</button></div>`;
     }).join('');
-    body = `<div class="detail muted">${esc(b.note || '')}</div>
-      <button class="condbtn" data-act="timer-start" data-block="${b.id}">${timer && timer.blockId === b.id ? 'Timer running' : `Start EMOM ${b.minutes}`}</button>
-      <div class="rounds">${rows}</div>`;
-  } else if (b.type === 'interval') {
-    const rounds = r.rounds || {};
-    const rows = Array.from({ length: b.rounds }, (_, i) => {
-      const x = rounds[i + 1] || {};
-      const cal = b.log?.some((l) => l.key === 'cal');
-      return `<div class="rnd ${x.doneAt ? 'isdone' : ''}"><div class="lbl">Rd ${i + 1}</div>
-        ${cal ? `<div class="step"><button data-act="rnd-adj" data-block="${b.id}" data-rnd="${i + 1}" data-d="-1">−</button><div class="val"><b>${x.cal ?? '–'}</b><small>cal</small></div><button data-act="rnd-adj" data-block="${b.id}" data-rnd="${i + 1}" data-d="1">+</button></div>` : '<div></div>'}
-        <button class="done" data-act="rnd-done" data-block="${b.id}" data-rnd="${i + 1}">${x.doneAt ? '✓' : ''}</button></div>`;
-    }).join('');
-    body = `<div class="detail muted">${esc(b.detail || '')}</div>
-      <button class="condbtn" data-act="timer-start" data-block="${b.id}">${timer && timer.blockId === b.id ? 'Timer running' : 'Start intervals'}</button>
-      <div class="rounds">${rows}</div>`;
-  } else if (b.type === 'amrap') {
-    body = amrapBody(b, sess);
-  } else if (b.type === 'steady') {
-    body = `<div class="detail muted">${esc(b.detail || '')} · ${fmtClock(b.durationSec)}</div>
-      <button class="condbtn" data-act="timer-start" data-block="${b.id}">${r.doneAt ? 'Done ✓ · run again' : 'Start timer'}</button>`;
-  } else if (b.type === 'fortime') {
-    body = `<div class="detail muted">${esc(b.detail || '')}</div>
-      <button class="condbtn" data-act="timer-start" data-block="${b.id}">${timer && timer.blockId === b.id ? 'Stop' : 'Start stopwatch'}</button>
-      ${r.timeSec != null ? `<div class="result">Time: ${fmtClock(r.timeSec)}</div>` : ''}
-      <div class="score">${(b.log || []).map((l) => `<label>${esc(l.label)}<input type="number" inputmode="numeric" data-act="score" data-block="${b.id}" data-field="${l.key}" value="${r[l.key] ?? ''}"></label>`).join('')}</div>`;
   }
+  const stat = st.done ? `<div class="blkstat">✓ Done${r.doneAt ? ' · ' + esc(r.doneAt.slice(11, 16)) : ''}${r.via === 'timer' ? ' · timed automatically' : r.via === 'manual' ? ' · marked done' : ''}</div>`
+    : st.partial ? `<div class="blkstat part">${esc(st.partial)}</div>` : '';
+  const body = `<div class="detail muted">${info}</div>
+    <button class="condbtn" data-act="timer-start" data-block="${b.id}">${run ? 'Timer running · tap to open' : (st.done ? '↻ Run again' : '▶ ' + startLbl)}</button>
+    <div class="muted small blkhint">One tap runs the whole block hands-free${b.type === 'fortime' ? ' (tap Stop when you finish)' : ''}. Nothing to enter.</div>
+    ${stat}${!st.done && !run ? `<button class="blkmanual" data-act="blk-done" data-block="${b.id}">Mark done without the timer</button>` : ''}
+    <details class="blklog" ${st.done ? 'open' : ''}><summary>Result (optional)</summary><div class="blkfields">${fields}</div>
+      ${per ? `<details class="blkper"><summary>Per round (optional)</summary><div class="rounds">${per}</div></details>` : ''}</details>`;
   return `<section class="card cond" data-block="${b.id}"><div class="ss-label">Conditioning</div><h3>${esc(b.name)}</h3>${body}${blockNoteHtml(b, sess)}</section>`;
+}
+// Done state of a conditioning block, from both the old shapes (rounds/minutes ticks, rounds+reps, timeSec) and the new doneAt.
+function blockStatus(b, r) {
+  r = r || {};
+  if (r.doneAt || r.finished) return { done: true };
+  if (b.type === 'interval') {
+    const n = Object.values(r.rounds && typeof r.rounds === 'object' ? r.rounds : {}).filter((x) => x.doneAt).length;
+    if (n >= b.rounds) return { done: true };
+    if (n) return { done: false, partial: `${n} of ${b.rounds} rounds done` };
+  } else if (b.type === 'emom') {
+    const n = Object.values(r.minutes || {}).filter((x) => x.doneAt).length;
+    if (n >= b.minutes) return { done: true };
+    if (n) return { done: false, partial: `${n} of ${b.minutes} minutes done` };
+  } else if (b.type === 'amrap') { if (r.rounds != null || r.reps != null) return { done: true }; }
+  else if (b.type === 'fortime') { if (r.timeSec != null) return { done: true }; }
+  return { done: false };
 }
 
 // ---------- session clock ----------
@@ -577,45 +598,267 @@ function startRest(sec, label) {
   timer = { kind: 'rest', start: Date.now(), dur: sec, label };
   renderTimer();
 }
-function startBlockTimer(b) {
-  if (timer && timer.blockId === b.id && !timer.endedAt && timer.kind !== 'fortime') return;
-  const sess = ensureSession(viewWorkoutId); if (!sess) return;
-  startClock(sess); save();
-  const now = Date.now();
-  if (b.type === 'emom') {
-    timer = { kind: 'emom', blockId: b.id, start: now, minutes: b.minutes, slots: b.slots, lastTick: -1 };
-  } else if (b.type === 'interval') {
-    const phases = [];
+// ---------- hands-free conditioning runner (14 Dec 2026) ----------
+// One Start tap runs a whole interval / EMOM / AMRAP / steady / for-time block with no input. The timeline is wall-clock based
+// (survives backgrounding). Cues: a pre-rendered WAV (all beeps for the block) is played through one <audio> element, which is the
+// only thing iOS keeps playing with the screen locked; vibration, flash and optional speech are foreground extras.
+const RUN_SR = 8000, READY_SEC = 5;
+let runAudioEl = null, runAudioUrl = null, runStored = false;
+const RunStore = {
+  KEY: 'tt.run.v1',
+  load() { try { return JSON.parse(localStorage.getItem(this.KEY)) || null; } catch { return null; } },
+  save(o) { try { localStorage.setItem(this.KEY, JSON.stringify(o)); runStored = true; } catch {} },
+  clear() { try { localStorage.removeItem(this.KEY); } catch {} runStored = false; },
+};
+function buildRun(b, sess) {
+  const ph = [{ kind: 'ready', label: 'Get ready', step: 'Starting', sec: READY_SEC, say: 'Get ready' }];
+  const marks = [];
+  const nr = b.rounds;
+  if (b.type === 'interval') {
     (b.prep || []).forEach((p, i) => {
-      phases.push({ kind: 'prep', label: p.label, sec: p.sec });
-      if (b.prepRestSec && i < b.prep.length - 1) phases.push({ kind: 'easy', label: 'Rest · next build-up', sec: b.prepRestSec });
+      ph.push({ kind: 'prep', label: p.label, step: 'Build-up', sec: p.sec });
+      if (b.prepRestSec && i < b.prep.length - 1) ph.push({ kind: 'rest', label: 'Rest · next build-up', step: 'Build-up', sec: b.prepRestSec, say: 'Rest' });
     });
-    for (let i = 1; i <= b.rounds; i++) {
-      phases.push({ kind: 'work', label: `Round ${i} of ${b.rounds}`, sec: b.workSec, rnd: i });
-      if (b.restSec && i < b.rounds) phases.push({ kind: 'easy', label: `Rest · next round ${i + 1}`, sec: b.restSec });
+    for (let i = 1; i <= nr; i++) {
+      ph.push({ kind: 'work', label: b.name, step: `Round ${i} of ${nr}`, sec: b.workSec, rnd: i, say: `Round ${i}, go` });
+      if (b.restSec && i < nr) ph.push({ kind: 'rest', label: `Next: round ${i + 1}`, step: `After round ${i} of ${nr}`, sec: b.restSec, say: 'Rest' });
     }
-    timer = { kind: 'interval', blockId: b.id, start: now, phases, lastPhase: -1 };
+  } else if (b.type === 'emom') {
+    for (let m = 1; m <= b.minutes; m++) {
+      const slot = b.slots[(m - 1) % b.slots.length], isRest = slot.metric === 'rest';
+      ph.push({ kind: isRest ? 'rest' : 'work', label: slot.name, sub: slot.detail || '', step: `Minute ${m} of ${b.minutes}`, sec: 60, min: m, say: isRest ? 'Rest' : `Minute ${m}, ${slot.name}` });
+    }
   } else if (b.type === 'amrap' || b.type === 'steady') {
-    timer = { kind: b.type, blockId: b.id, start: now, dur: b.durationSec, lastTick: -1 };
+    ph.push({ kind: 'work', label: b.name, step: b.type === 'amrap' ? 'AMRAP' : 'Steady', sec: b.durationSec, say: 'Go' });
+    if (b.durationSec >= 240) { marks.push({ at: READY_SEC + Math.round(b.durationSec / 2), n: 2, say: 'Halfway' }); marks.push({ at: READY_SEC + b.durationSec - 60, n: 3, say: 'One minute left' }); }
   } else if (b.type === 'fortime') {
-    if (timer && timer.kind === 'fortime' && timer.blockId === b.id) { // stop
-      const t = (now - timer.start) / 1000;
-      blockResult(sess, b.id).timeSec = Math.round(t);
-      blockResult(sess, b.id).endedAt = isoLocal(now);
-      timer = null; save(); render(); renderTimer(); return;
-    }
-    blockResult(sess, b.id).startedAt = isoLocal(now);
-    timer = { kind: 'fortime', blockId: b.id, start: now };
+    ph.push({ kind: 'work', label: b.name, step: 'For time', sec: b.capSec || 1800, up: true, say: 'Go' });
   }
-  keepAwake(true);
+  let at = 0; ph.forEach((p) => { p.at = at; at += p.sec; });
+  return { kind: 'run', type: b.type, blockId: b.id, workoutId: sess.workoutId, sessionId: sess.id, date: sess.date, phases: ph, marks, total: at,
+    countUp: b.type === 'fortime', start: Date.now(), pausedAt: null, skipped: {}, lastPhase: -1, lastSec: null, firedMarks: {}, audioOk: null, min: false, endedAt: null };
+}
+function runLoc(t, now) {
+  const el = ((t.pausedAt || now) - t.start) / 1000;
+  let idx = -1, into = 0;
+  for (let i = 0; i < t.phases.length; i++) { const p = t.phases[i]; if (el < p.at + p.sec) { idx = i; into = el - p.at; break; } }
+  return { el, idx, into };
+}
+function runEvents(t, from) {
+  const ev = [];
+  const add = (at, f, d, v = 0.85) => { const x = at - from; if (x >= 0) ev.push({ t: x, f, d, v }); };
+  t.phases.forEach((p) => {
+    if (p.kind === 'work') add(p.at, 1320, 0.5);                  // WORK: one long high tone
+    else if (p.kind === 'rest') { add(p.at, 520, 0.18); add(p.at + 0.28, 520, 0.18); } // REST: two short low tones
+    else if (p.kind === 'prep') add(p.at, 988, 0.22);
+    else add(p.at, 700, 0.2);
+    if (!p.up && p.sec >= 6) for (let k = 3; k >= 1; k--) add(p.at + p.sec - k, 880, 0.09); // 3-2-1
+  });
+  t.marks.forEach((m) => { for (let k = 0; k < m.n; k++) add(m.at + k * 0.3, 1100, 0.12); });
+  if (!t.countUp) { add(t.total, 988, 0.18); add(t.total + 0.26, 1320, 0.18); add(t.total + 0.52, 1760, 0.35); } // finish
+  return ev;
+}
+function makeWav(events, totalSec) {
+  const n = Math.ceil((totalSec + 1.5) * RUN_SR), pcm = new Uint8Array(44 + n);
+  pcm.fill(128, 44);
+  const dv = new DataView(pcm.buffer), wr = (o, str) => { for (let i = 0; i < str.length; i++) pcm[o + i] = str.charCodeAt(i); };
+  wr(0, 'RIFF'); dv.setUint32(4, 36 + n, true); wr(8, 'WAVE'); wr(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+  dv.setUint32(24, RUN_SR, true); dv.setUint32(28, RUN_SR, true); dv.setUint16(32, 1, true); dv.setUint16(34, 8, true); wr(36, 'data'); dv.setUint32(40, n, true);
+  const ramp = Math.floor(0.006 * RUN_SR);
+  for (const e of events) {
+    const s0 = Math.floor(e.t * RUN_SR), len = Math.floor(e.d * RUN_SR), a = 2 * Math.PI * e.f / RUN_SR;
+    for (let i = 0; i < len && s0 + i < n; i++) pcm[44 + s0 + i] = 128 + Math.round(118 * e.v * Math.min(1, i / ramp, (len - i) / ramp) * Math.sin(a * i));
+  }
+  return new Blob([pcm], { type: 'audio/wav' });
+}
+// Must be called from a tap (Start / Resume / Skip / "turn sound on"): that tap unlocks audio on iOS.
+function startRunAudio(t, from) {
+  stopRunAudio();
+  t.audioOk = null;
+  if (!db.settings.sound) return;
+  try {
+    runAudioEl = runAudioEl || new Audio();
+    runAudioEl.setAttribute('playsinline', ''); runAudioEl.preload = 'auto';
+    runAudioUrl = URL.createObjectURL(makeWav(runEvents(t, from), t.total - from));
+    runAudioEl.src = runAudioUrl;
+    const p = runAudioEl.play();
+    if (p && p.then) p.then(() => { t.audioOk = true; }, () => { t.audioOk = false; }); else t.audioOk = true;
+    try {
+      if ('mediaSession' in navigator) {
+        const b = findBlock(t.blockId);
+        navigator.mediaSession.metadata = new MediaMetadata({ title: b ? b.name : 'Workout block', artist: 'Training Tracker' });
+        navigator.mediaSession.setActionHandler('pause', () => onRunAction('pause'));
+        navigator.mediaSession.setActionHandler('play', () => onRunAction('pause'));
+      }
+    } catch {}
+  } catch { t.audioOk = false; }
+}
+function stopRunAudio() {
+  try { if (runAudioEl) runAudioEl.pause(); } catch {}
+  try { if (runAudioUrl) { URL.revokeObjectURL(runAudioUrl); runAudioUrl = null; } } catch {}
+}
+function speak(txt) {
+  if (!db.settings.voice || !txt || document.visibilityState !== 'visible') return;
+  try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(txt); u.rate = 1.05; speechSynthesis.speak(u); } catch {}
+}
+function persistRun(t) { RunStore.save({ blockId: t.blockId, workoutId: t.workoutId, sessionId: t.sessionId, date: t.date, start: t.start, pausedAt: t.pausedAt, skipped: t.skipped }); }
+function startRun(b) {
+  if (!b) return;
+  if (timer && timer.kind === 'run' && !timer.endedAt) {
+    if (timer.blockId === b.id) { timer.min = false; renderTimer(); } else toast('Another block is still running');
+    return;
+  }
+  const sess = ensureSession(viewWorkoutId); if (!sess) return;
+  startClock(sess);
+  const t = buildRun(b, sess), now = Date.now();
+  t.start = now;
+  const r = blockResult(sess, b.id); r.startedAt = isoLocal(now);
+  save(); keepAwake(true);
+  unlockAudio(); startRunAudio(t, 0);
+  timer = t; persistRun(t);
   render(); renderTimer();
+}
+function restoreRun() {
+  const st = RunStore.load(); if (!st) return;
+  try {
+    const sess = db.current;
+    if (!sess || sess.id !== st.sessionId || sess.workoutId !== viewWorkoutId) throw new Error('stale');
+    const b = findBlock(st.blockId); if (!b) throw new Error('no block');
+    const t = buildRun(b, sess);
+    t.start = st.start; t.pausedAt = st.pausedAt || null; t.skipped = st.skipped || {}; t.audioOk = false; t.restored = true;
+    const L = runLoc(t, Date.now());
+    if (!t.countUp && L.idx === -1 && Date.now() - (t.start + t.total * 1000) > 10 * 60000) throw new Error('long over');
+    timer = t; runStored = true; keepAwake(true);
+  } catch { RunStore.clear(); }
+}
+function runAutoMark(t, el) {
+  const s = db.current && db.current.id === t.sessionId ? db.current : null; if (!s) return;
+  const r = blockResult(s, t.blockId); let ch = false;
+  t.phases.forEach((p, i) => {
+    if (t.skipped[i] || !(p.rnd || p.min) || el < p.at + p.sec) return;
+    const iso = isoLocal(t.start + (p.at + p.sec) * 1000);
+    const x = p.rnd ? ((r.rounds ||= {})[p.rnd] ||= {}) : ((r.minutes ||= {})[p.min] ||= {});
+    if (!x.doneAt) { x.doneAt = iso; x.via = 'timer'; ch = true; }
+  });
+  if (ch) save();
+}
+function finishRun(t, now) {
+  t.endedAt = now;
+  const s = db.current && db.current.id === t.sessionId ? db.current : null;
+  if (s) {
+    const r = blockResult(s, t.blockId), endMs = t.countUp ? now : t.start + t.total * 1000;
+    r.endedAt = isoLocal(endMs); r.doneAt = isoLocal(endMs); r.via = 'timer';
+    r.timerSec = Math.max(0, Math.round((endMs - t.start) / 1000 - READY_SEC));
+    if (t.type === 'amrap') r.finished = true;
+    if (t.type === 'fortime') r.timeSec = r.timerSec;
+    save();
+  }
+  RunStore.clear();
+  if (t.audioOk === false) cue('end');
+  buzz([300, 100, 300, 100, 300]); speak('Done');
+  render();
+}
+function runTick(t, now) {
+  const L = runLoc(t, now);
+  runAutoMark(t, L.el);
+  if (!t.countUp && L.idx === -1 && !t.endedAt) finishRun(t, now);
+  else if (t.countUp && L.idx === -1 && !t.endedAt) finishRun(t, now);
+  if (t.endedAt || t.pausedAt) return L;
+  const p = t.phases[L.idx];
+  if (t.lastPhase !== L.idx) {
+    t.lastPhase = L.idx; t.lastSec = null;
+    if (L.into < 2.5) { // only announce fresh phase changes (catching up after backgrounding stays quiet)
+      flash(); buzz(p.kind === 'rest' ? [120, 80, 120] : [250]);
+      if (t.audioOk === false) cue(p.kind === 'rest' ? 'rest-end' : 'go');
+      speak(p.say);
+    }
+  } else if (!p.up && p.sec >= 6) {
+    const left = Math.ceil(p.sec - L.into);
+    if (left >= 1 && left <= 3 && t.lastSec !== left) { t.lastSec = left; buzz(40); if (t.audioOk === false) cue('tick'); }
+  }
+  t.marks.forEach((m, i) => { if (!t.firedMarks[i] && L.el >= m.at && L.el < m.at + 3) { t.firedMarks[i] = true; buzz([100, 60, 100]); speak(m.say); } });
+  return L;
+}
+function renderRun(t, now) {
+  const L = runTick(t, now);
+  if (!timer || timer !== t) return; // finished and replaced while ticking
+  const b = findBlock(t.blockId) || { name: '' };
+  const rn = $('#runner'), bar = $('#timer');
+  const ended = !!t.endedAt, p = L.idx >= 0 ? t.phases[L.idx] : t.phases[t.phases.length - 1];
+  if (ended && now - t.endedAt > 60000) { closeRun(); return; }
+  const kindName = { ready: 'GET READY', prep: 'BUILD-UP', work: 'WORK', rest: 'REST' }[p.kind];
+  const stateTxt = ended ? 'DONE ✓' : t.pausedAt ? 'PAUSED' : kindName;
+  let clock;
+  if (ended) clock = t.type === 'fortime' ? fmtClock(blockResult(db.current || { blocks: {} }, t.blockId).timeSec || 0) : '✓';
+  else if (p.up) clock = fmtClock(Math.max(0, L.into));
+  else clock = fmtClock(Math.ceil(p.sec - L.into));
+  const nx = !ended && !p.up ? t.phases[L.idx + 1] : null;
+  const nextTxt = ended ? 'Block complete. Totals are optional on the card.' : p.up ? 'Tap Stop & save time when you finish' : nx ? `Next: ${nx.kind === 'rest' ? 'Rest' : nx.kind === 'work' ? (nx.step || nx.label) : nx.label} · ${fmtClock(nx.sec)}` : (t.type === 'amrap' || t.type === 'steady' ? 'Last stretch' : 'Last effort');
+  rn.className = 'runner ' + (ended ? 'done' : t.pausedAt ? 'paused' : p.kind);
+  rn.dataset.type = t.type;
+  $('#rn-block').textContent = b.name;
+  $('#rn-step').textContent = ended ? '' : p.step || '';
+  $('#rn-state').textContent = stateTxt;
+  $('#rn-clock').textContent = clock;
+  $('#rn-label').textContent = ended ? b.name : (p.kind === 'work' && p.rnd ? 'Go!' : p.label) || '';
+  $('#rn-sub').textContent = ended ? '' : p.sub || '';
+  $('#rn-next').textContent = nextTxt;
+  $('#rn-pbar').style.width = (ended ? 100 : p.up ? 0 : Math.min(100, (L.into / p.sec) * 100)) + '%';
+  $('#rn-obar').style.width = (ended ? 100 : t.countUp ? 0 : Math.min(100, (L.el / t.total) * 100)) + '%';
+  $('#rn-pause').textContent = t.pausedAt ? '▶ Resume' : '❚❚ Pause';
+  $('#rn-stop').textContent = ended ? 'Close' : t.type === 'fortime' ? 'Stop & save time' : 'Stop';
+  $('#rn-stop').classList.toggle('primary', ended || t.type === 'fortime');
+  $('#rn-audio').classList.toggle('hidden', !(t.audioOk === false && !ended && db.settings.sound));
+  if (t.min && !ended) {
+    rn.classList.add('hidden');
+    bar.className = 'timer ' + (t.pausedAt ? 'rest' : p.kind === 'work' ? 'work' : 'rest');
+    bar.innerHTML = `<div class="trow"><div><div class="tlabel">${stateTxt} · ${esc(p.step || '')}</div><div class="tmain">${esc(p.kind === 'work' && p.rnd ? b.name : p.label)}</div></div><div class="tclock">${clock}</div></div>
+      <div class="tbtns"><button data-ract="open" class="primary">Open</button><button data-ract="pause">${t.pausedAt ? '▶ Resume' : '❚❚ Pause'}</button></div>`;
+  } else { rn.classList.remove('hidden'); bar.className = 'timer hidden'; bar.innerHTML = ''; }
+}
+function closeRun() {
+  timer = null; RunStore.clear(); stopRunAudio();
+  $('#runner').classList.add('hidden'); $('#timer').className = 'timer hidden'; $('#timer').innerHTML = '';
+  render();
+}
+function onRunAction(a) {
+  const t = timer; if (!t || t.kind !== 'run') return;
+  const now = Date.now();
+  if (a === 'pause') {
+    if (t.endedAt) return;
+    if (t.pausedAt) { t.start += now - t.pausedAt; t.pausedAt = null; startRunAudio(t, runLoc(t, now).el); keepAwake(true); }
+    else { t.pausedAt = now; stopRunAudio(); }
+    persistRun(t);
+  } else if (a === 'skip') {
+    if (t.endedAt || t.countUp) return;
+    const L = runLoc(t, now); if (L.idx < 0) return;
+    const p = t.phases[L.idx], endEl = p.at + p.sec;
+    t.skipped[L.idx] = true; t.start = (t.pausedAt || now) - endEl * 1000; t.lastPhase = -1;
+    if (!t.pausedAt) startRunAudio(t, endEl);
+    persistRun(t);
+  } else if (a === 'min') { t.min = true; }
+  else if (a === 'open') { t.min = false; }
+  else if (a === 'audio') { startRunAudio(t, runLoc(t, now).el); }
+  else if (a === 'stop') {
+    if (t.endedAt) { closeRun(); return; }
+    if (t.countUp) { finishRun(t, now); renderTimer(); return; }
+    if (!confirm('Stop this block? Anything it has already logged is kept.')) return;
+    closeRun(); return;
+  }
+  renderTimer();
 }
 function blockResult(sess, blockId) { return (sess.blocks[blockId] ||= {}); }
 
 function renderTimer() {
   amrapTick();
   const el = $('#timer');
+  if (!timer || timer.kind !== 'run') { // no hands-free run: make sure its overlay, audio and saved state are gone
+    const rn = $('#runner'); if (!rn.classList.contains('hidden')) rn.classList.add('hidden');
+    if (runAudioUrl) stopRunAudio();
+    if (runStored) RunStore.clear();
+  }
   if (!timer || timer.kind === 'amrap') { el.className = 'timer hidden'; el.innerHTML = ''; return; }
+  if (timer.kind === 'run') return renderRun(timer, Date.now());
   if (timer.kind === 'hold') return renderHold(timer, Date.now());
   const now = Date.now();
   const t = timer;
@@ -629,57 +872,6 @@ function renderTimer() {
       if (!t.endedAt) { t.endedAt = now; cue('rest-end'); }
       label = 'Rest done'; clock = 'GO';
       if (now - t.endedAt > 4000) { timer = null; return renderTimer(); }
-    } else if (left <= 3 && t.lastTick !== Math.ceil(left)) { t.lastTick = Math.ceil(left); cue('tick'); }
-  } else if (t.kind === 'emom') {
-    const el_ = (now - t.start) / 1000;
-    const minute = Math.floor(el_ / 60); // 0-based
-    if (minute >= t.minutes) {
-      if (!t.endedAt) { t.endedAt = now; cue('end'); }
-      cls += ' work'; label = 'EMOM done'; main = `${t.minutes} minutes complete`; clock = '✓';
-      btns = `<button data-tact="skip" class="primary">Close</button>`;
-    } else {
-      const slot = t.slots[minute % t.slots.length];
-      const next = t.slots[(minute + 1) % t.slots.length];
-      const left = 60 - (el_ % 60);
-      cls += ' work'; label = `EMOM · minute ${minute + 1} of ${t.minutes}`;
-      main = esc(slot.name); sub = esc(slot.detail || '') + (minute + 1 < t.minutes ? ` · next: ${esc(next.name)}` : '');
-      clock = fmtClock(Math.ceil(left));
-      prog = (el_ % 60) / 60;
-      btns = `<button data-tact="emom-done" class="primary">✓ Minute ${minute + 1} done</button><button data-tact="skip">Stop</button>`;
-      if (t.lastTick !== minute) { t.lastTick = minute; cue('go'); flash();
-      } else if (left <= 3 && t.lastSec !== Math.ceil(left)) { t.lastSec = Math.ceil(left); cue('tick'); }
-    }
-  } else if (t.kind === 'interval') {
-    let acc = 0, idx = -1, into = 0;
-    const el_ = (now - t.start) / 1000;
-    for (let i = 0; i < t.phases.length; i++) { if (el_ < acc + t.phases[i].sec) { idx = i; into = el_ - acc; break; } acc += t.phases[i].sec; }
-    if (idx === -1) {
-      if (!t.endedAt) { t.endedAt = now; cue('end'); }
-      cls += ' work'; label = 'Intervals done'; main = 'All rounds complete'; clock = '✓';
-      btns = `<button data-tact="skip" class="primary">Close</button>`;
-    } else {
-      const p = t.phases[idx];
-      cls += ' ' + p.kind; label = p.kind === 'work' ? 'Work' : p.kind === 'easy' ? 'Easy / rest' : 'Build-up';
-      main = esc(p.label); clock = fmtClock(Math.ceil(p.sec - into)); prog = into / p.sec;
-      const nx = t.phases[idx + 1]; sub = nx ? `next: ${esc(nx.label)} (${fmtClock(nx.sec)})` : 'last effort';
-      btns = `<button data-tact="skip">Stop</button>`;
-      if (t.lastPhase !== idx) { t.lastPhase = idx; cue(p.kind === 'easy' ? 'rest-end' : 'go'); flash(); }
-      else if (p.sec - into <= 3 && p.sec >= 8 && t.lastSec !== Math.ceil(p.sec - into)) { t.lastSec = Math.ceil(p.sec - into); cue('tick'); }
-    }
-  } else if (t.kind === 'amrap' || t.kind === 'steady') {
-    const left = t.dur - (now - t.start) / 1000;
-    cls += ' work'; label = t.kind === 'amrap' ? 'AMRAP · time left' : 'Countdown';
-    const b = findBlock(t.blockId); main = esc(b?.name || '');
-    clock = fmtClock(Math.max(0, left)); prog = Math.min(1, (now - t.start) / 1000 / t.dur);
-    btns = `<button data-tact="skip">Stop</button>`;
-    if (left <= 0) {
-      if (!t.endedAt) {
-        t.endedAt = now; cue('end');
-        const sess = currentFor(viewWorkoutId); if (sess && t.kind === 'steady') blockResult(sess, t.blockId).doneAt = isoLocal(now);
-        save();
-      }
-      label += ' done'; clock = '✓';
-      btns = `<button data-tact="skip" class="primary">Close</button>`;
     } else if (left <= 3 && t.lastTick !== Math.ceil(left)) { t.lastTick = Math.ceil(left); cue('tick'); }
   } else if (t.kind === 'flow') {
     const fb = findBlock(t.blockId);
@@ -715,10 +907,6 @@ function renderTimer() {
         else if (p.sec - into <= 3 && p.sec >= 10 && t.lastSec !== Math.ceil(p.sec - into)) { t.lastSec = Math.ceil(p.sec - into); cue('tick'); }
       }
     }
-  } else if (t.kind === 'fortime') {
-    cls += ' work'; label = 'Stopwatch'; main = esc(findBlock(t.blockId)?.name || '');
-    clock = fmtClock((now - t.start) / 1000);
-    btns = `<button data-tact="fortime-stop" class="primary">Stop & save time</button>`;
   }
   el.className = cls;
   el.innerHTML = `<div class="trow"><div><div class="tlabel">${label}</div><div class="tmain">${main}</div>${sub ? `<div class="tsub">${sub}</div>` : ''}</div><div class="tclock">${clock}</div></div>
@@ -1010,7 +1198,11 @@ document.addEventListener('click', (e) => {
     }
     save(); render(); renderTimer(); return;
   } else if (act === 'timer-start') {
-    startBlockTimer(findBlock(btn.dataset.block));
+    startRun(findBlock(btn.dataset.block)); return;
+  } else if (act === 'blk-done') {
+    const s = ensureSession(viewWorkoutId); if (!s) return;
+    const r = blockResult(s, btn.dataset.block); r.doneAt = isoLocal(Date.now()); r.via = 'manual';
+    startClock(s); save(); render();
   } else if (act === 'emom-min') {
     const s = ensureSession(viewWorkoutId); if (!s) return;
     const mins = (blockResult(s, btn.dataset.block).minutes ||= {});
@@ -1030,6 +1222,30 @@ document.addEventListener('click', (e) => {
   }
 });
 
+document.addEventListener('change', (e) => { // optional end-of-block results (no re-render, so the keyboard stays up)
+  const inp = e.target.closest('[data-act="blk-total"], [data-act="rnd-cal"], [data-act="blk-time"]'); if (!inp) return;
+  const s = ensureSession(viewWorkoutId); if (!s) return;
+  const r = blockResult(s, inp.dataset.block), act = inp.dataset.act;
+  if (act === 'blk-time') {
+    const m = inp.value.trim().match(/^(\d+):(\d{1,2})$/), sec = m ? +m[1] * 60 + +m[2] : (inp.value.trim() === '' ? null : Math.round(+inp.value));
+    if (sec == null || !Number.isFinite(sec)) delete r.timeSec; else r.timeSec = sec;
+  } else {
+    const v = inp.value === '' || !Number.isFinite(+inp.value) ? null : Math.max(0, Math.round(+inp.value * 100) / 100);
+    if (act === 'rnd-cal') {
+      const rounds = (r.rounds && typeof r.rounds === 'object' ? r.rounds : (r.rounds = {}));
+      const x = (rounds[inp.dataset.rnd] ||= {});
+      if (v == null) delete x.cal; else x.cal = v;
+      if (!Object.keys(x).length) delete rounds[inp.dataset.rnd];
+    } else if (inp.dataset.field === 'rounds' || inp.dataset.field === 'reps') {
+      if (v == null) delete r[inp.dataset.field]; else r[inp.dataset.field] = v;
+    } else {
+      const tot = (r.totals ||= {});
+      if (v == null) delete tot[inp.dataset.field]; else tot[inp.dataset.field] = v;
+      if (!Object.keys(tot).length) delete r.totals;
+    }
+  }
+  startClock(s); save();
+});
 document.addEventListener('input', (e) => {
   const inp = e.target.closest('[data-act="score"]'); if (!inp) return;
   const s = ensureSession(viewWorkoutId); if (!s) return;
@@ -1038,13 +1254,15 @@ document.addEventListener('input', (e) => {
   save();
 });
 
+$('#runner').addEventListener('click', (e) => { const b = e.target.closest('[data-ract]'); if (b) { unlockAudio(); onRunAction(b.dataset.ract); } });
+$('#timer').addEventListener('click', (e) => { const b = e.target.closest('[data-ract]'); if (b) { unlockAudio(); onRunAction(b.dataset.ract); } });
 $('#clock').addEventListener('click', () => {
   if (!viewWorkoutId) return;
   unlockAudio();
   const s = ensureSession(viewWorkoutId); if (!s) return;
   startClock(s); save(); keepAwake(true); render();
 });
-$('#menubtn').addEventListener('click', () => { $('#soundstate').textContent = db.settings.sound ? 'on' : 'off'; $('#menu').showModal(); });
+$('#menubtn').addEventListener('click', () => { $('#soundstate').textContent = db.settings.sound ? 'on' : 'off'; $('#voicestate').textContent = db.settings.voice ? 'on' : 'off'; $('#menu').showModal(); });
 
 function toggleSet(key) {
   const s = ensureSession(viewWorkoutId); if (!s) return;
@@ -1097,9 +1315,46 @@ function adjustSet(key, field, d) {
   save(); render();
 }
 
+// What is still unticked when Finish is tapped (14 Dec 2026). Work sets and conditioning blocks are listed one by one;
+// warm-up sets and mobility moves are grouped into one line each at the end.
+function missingItems(s, w) {
+  const out = []; let warm = 0, warmKey = null; const mob = [];
+  for (const b of orderedBlocks(w)) {
+    if (isMob(b)) {
+      const done = Object.values(s.blocks[b.id]?.items || {}).filter((x) => x.doneAt).length;
+      if (done < b.items.length) mob.push({ text: `${b.phase === 'cooldown' ? 'Cool-down' : 'Mobility warm-up'}: ${done} of ${b.items.length} moves`, block: b.id });
+      continue;
+    }
+    if (b.type === 'strength' || b.type === 'superset') {
+      for (const ex of blockExercises(b)) {
+        if (ex === b) (b.leadWarmups || []).forEach((_, n) => { const k = leadKey(b, b, n); if (!s.sets[k]?.doneAt) { warm++; warmKey ||= k; } });
+        let n = 0;
+        ex.sets.forEach((p, idx) => {
+          const key = setKey(b.id, ex.id, idx), done = !!s.sets[key]?.doneAt;
+          if (p.warmup) { if (!done) { warm++; warmKey ||= key; } return; }
+          n++;
+          if (!done) out.push({ text: `${ex.name} set ${n} not ticked`, key });
+        });
+      }
+    } else if (!blockStatus(b, s.blocks[b.id]).done) {
+      const st = blockStatus(b, s.blocks[b.id]);
+      out.push({ text: `${b.name}: ${st.partial || 'not done'}`, block: b.id });
+    }
+  }
+  if (warm) out.push({ text: `${warm} warm-up set${warm > 1 ? 's' : ''} not ticked`, key: warmKey, low: true });
+  mob.forEach((m) => out.push(Object.assign(m, { low: true })));
+  return out;
+}
+let finishMissing = [];
 function finishSession() {
   const s = currentFor(viewWorkoutId); if (!s) return;
-  if (!confirm('Finish this workout and save it to history?')) return;
+  const miss = missingItems(s, workoutById(viewWorkoutId));
+  if (!miss.length) { if (confirm('Finish this workout and save it to history?')) doFinish(s); return; }
+  finishMissing = miss;
+  $('#finishlist').innerHTML = miss.slice(0, 12).map((m) => `<li class="${m.low ? 'low' : ''}">${esc(m.text)}</li>`).join('') + (miss.length > 12 ? `<li class="low">and ${miss.length - 12} more</li>` : '');
+  $('#finishdlg').showModal();
+}
+function doFinish(s) {
   startClock(s);
   s.endedAt = isoLocal(Date.now());
   db.sessions.push(s); db.current = null;
@@ -1108,6 +1363,14 @@ function finishSession() {
   window.scrollTo(0, 0);
   if (typeof syncRun === 'function') syncRun(false);
 }
+$('#finishdlg').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-fin]'); if (!b) return;
+  $('#finishdlg').close();
+  if (b.dataset.fin === 'anyway') { const s = currentFor(viewWorkoutId); if (s) doFinish(s); return; }
+  const first = finishMissing[0]; if (!first) return;
+  const el = first.key ? document.querySelector(`[data-act="toggle"][data-key="${first.key}"]`)?.closest('.set') : document.querySelector(`section[data-block="${first.block}"]`);
+  if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('missflash'); setTimeout(() => el.classList.remove('missflash'), 3500); }
+});
 
 function onTimerAction(a) {
   if (!timer) return;
@@ -1139,13 +1402,6 @@ function onTimerAction(a) {
   }
   if (a === 'plus') { timer.dur += 30; }
   else if (a === 'skip') { timer = null; if (!db.current) keepAwake(false); }
-  else if (a === 'emom-done') {
-    const minute = Math.floor((Date.now() - timer.start) / 60000) + 1;
-    const s = ensureSession(viewWorkoutId);
-    if (s && minute <= timer.minutes) { ((blockResult(s, timer.blockId).minutes ||= {})[minute] ||= {}).doneAt = isoLocal(Date.now()); save(); render(); }
-  } else if (a === 'fortime-stop') {
-    startBlockTimer(findBlock(timer.blockId)); return;
-  }
   renderTimer();
 }
 
@@ -1154,6 +1410,7 @@ function onMenu(a) {
   if (a === 'close') $('#menu').close();
   else if (a === 'close-history') $('#history').close();
   else if (a === 'sound') { db.settings.sound = !db.settings.sound; save(); $('#soundstate').textContent = db.settings.sound ? 'on' : 'off'; unlockAudio(); beep(880, 120); }
+  else if (a === 'voice') { db.settings.voice = !db.settings.voice; save(); $('#voicestate').textContent = db.settings.voice ? 'on' : 'off'; speak('Voice cues on'); }
   else if (a === 'export-json') exportLog('json');
   else if (a === 'copy-session') copyLog('session');
   else if (a === 'copy-all') copyLog('all');
@@ -1210,15 +1467,20 @@ function exportRows() {
       if (r.rounds && typeof r.rounds === 'object') for (const [n, x] of Object.entries(r.rounds)) {
         rows.push(Object.assign({}, base, { block: bid, item: b.name, kind: 'interval', set: +n, weight_kg: '', reps: '', duration_s: b.workSec ?? '', distance_m: '', calories: x.cal ?? '', logged_at: x.doneAt || '', done: !!x.doneAt, note: '' }));
       }
-      if (b.type === 'amrap' && (r.rounds != null || r.reps != null)) {
-        rows.push(Object.assign({}, base, { block: bid, item: b.name, kind: 'amrap', set: '', weight_kg: '', reps: r.reps ?? '', duration_s: b.durationSec ?? '', distance_m: '', calories: '', logged_at: '', done: true, note: `score ${r.rounds ?? 0} rounds + ${r.reps ?? 0} reps` }));
+      const tot = r.totals || {};
+      if (b.type === 'amrap' && (r.rounds != null || r.reps != null || r.doneAt || r.finished)) {
+        rows.push(Object.assign({}, base, { block: bid, item: b.name, kind: 'amrap', set: '', weight_kg: '', reps: r.reps ?? '', duration_s: b.durationSec ?? '', distance_m: tot.distanceM ?? '', calories: tot.cal ?? '', logged_at: r.doneAt || '', done: true, note: r.rounds != null || r.reps != null ? `score ${r.rounds ?? 0} rounds + ${r.reps ?? 0} reps` : 'completed, no score entered' }));
       }
       if (b.type === 'steady' && r.doneAt) {
-        rows.push(Object.assign({}, base, { block: bid, item: b.name, kind: 'steady', set: 1, weight_kg: '', reps: '', duration_s: b.durationSec ?? '', distance_m: '', calories: '', logged_at: r.doneAt, done: true, note: b.detail || '' }));
+        rows.push(Object.assign({}, base, { block: bid, item: b.name, kind: 'steady', set: 1, weight_kg: '', reps: '', duration_s: b.durationSec ?? '', distance_m: tot.distanceM ?? '', calories: tot.cal ?? '', logged_at: r.doneAt, done: true, note: b.detail || '' }));
       }
-      if (b.type === 'fortime' && r.timeSec != null) {
+      if (b.type === 'fortime' && (r.timeSec != null || r.doneAt)) {
         const extra = (b.log || []).map((l) => (r[l.key] != null ? `${l.label} ${r[l.key]}` : '')).filter(Boolean).join('; ');
-        rows.push(Object.assign({}, base, { block: bid, item: b.name, kind: 'for_time', set: 1, weight_kg: '', reps: '', duration_s: r.timeSec, distance_m: b.distanceM ?? '', calories: '', logged_at: r.endedAt || '', done: true, note: extra }));
+        rows.push(Object.assign({}, base, { block: bid, item: b.name, kind: 'for_time', set: 1, weight_kg: '', reps: '', duration_s: r.timeSec ?? '', distance_m: b.distanceM ?? '', calories: '', logged_at: r.endedAt || r.doneAt || '', done: true, note: extra }));
+      }
+      if ((b.type === 'interval' || b.type === 'emom') && (r.doneAt || r.totals)) { // block summary (14 Dec 2026): done flag + optional totals, even if nothing else was entered
+        const perCal = r.rounds && typeof r.rounds === 'object' ? Object.values(r.rounds).reduce((a, x) => a + (x.cal || 0), 0) : 0;
+        rows.push(Object.assign({}, base, { block: bid, item: b.name, kind: 'block_total', set: '', weight_kg: '', reps: '', duration_s: r.timerSec ?? '', distance_m: tot.distanceM ?? '', calories: tot.cal ?? (perCal || ''), logged_at: r.doneAt || '', done: !!r.doneAt, note: [r.via === 'timer' ? 'completed by timer' : r.via === 'manual' ? 'marked done' : '', tot.cal != null ? 'total entered' : perCal ? 'calories = sum of per-round entries' : 'no calories entered'].filter(Boolean).join(' · ') }));
       }
       if (r.note) { // conditioning block note (14 Dec 2026): added to this block's rows, or its own row if nothing was logged
         if (rows.length > rowsBefore) { for (let q = rowsBefore; q < rows.length; q++) rows[q].note = joinNote(rows[q].note, r.note); }
@@ -1809,6 +2071,20 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 // ---------- boot ----------
 // Boot that always ends with something on screen (14 Dec 2026): plan.json is fetched with a ~4 s timeout and falls back to
 // the offline copy; any error is shown instead of leaving "Loading…". Stored logs (localStorage) are never changed here.
+// One-time corrections to already-finished sessions on this phone (idempotent). 14 Dec 2026: Mon Push set 4 of Behind the Neck
+// Push Press was done but not ticked; the same fix was applied to the synced copy in MrLobl/training-logs.
+function applyLocalFixes() {
+  const s = db.sessions.find((x) => x.id === 'mxmgi188sh7om'); if (!s) return;
+  const key = 'btn-push-press|btn-push-press|3';
+  if (s.sets[key]) return;
+  const add = { weightKg: 47.5, reps: 5, durationSec: null, blockId: 'btn-push-press', exerciseId: 'btn-push-press', exercise: 'Behind the Neck Push Press', idx: 3, warmup: false,
+    target: { weightKg: 47.5, reps: 5, repsMax: null, durationSec: null }, note: '', doneAt: '2026-12-14T11:01:40+11:00',
+    userNote: 'Added after the workout: he did this set but forgot to tick it (time estimated)' };
+  const sets = {};
+  for (const [k, v] of Object.entries(s.sets)) { sets[k] = v; if (k === 'btn-push-press|btn-push-press|2') sets[key] = add; }
+  if (!sets[key]) sets[key] = add;
+  s.sets = sets; save();
+}
 const BOOT_NET_TIMEOUT_MS = 4000;
 function withTimeout(promise, ms) {
   return new Promise((resolve, reject) => {
@@ -1859,12 +2135,13 @@ async function boot() {
   // Resume an unfinished session from another day only if it is today's; otherwise show today.
   viewDate = today;
   viewWorkoutId = scheduledWorkoutId(today);
+  try { applyLocalFixes(); restoreRun(); } catch (e) { console.error(e); }
   render();
   try { renderSyncUI(); syncRun(false); setInterval(() => syncRun(false), 60000); } catch (e) { console.error(e); }
   setInterval(() => { updateClock(); renderTimer(); }, 250);
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     navigator.serviceWorker.register('sw.js').then((r) => r.update()).catch(() => {});
   }
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && db.current) keepAwake(true); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (db.current) keepAwake(true); try { renderTimer(); } catch {} } });
 }
 boot();

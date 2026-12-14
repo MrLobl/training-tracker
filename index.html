@@ -36,6 +36,29 @@
 
   <div id="timer" class="timer hidden" role="status" aria-live="polite"></div>
 
+  <div id="runner" class="runner hidden" role="status" aria-live="polite" data-type="">
+    <div class="rn-top"><span id="rn-block"></span><span id="rn-step"></span></div>
+    <div id="rn-state" class="rn-state"></div>
+    <div id="rn-clock" class="rn-clock"></div>
+    <div id="rn-label" class="rn-label"></div>
+    <div id="rn-sub" class="rn-sub"></div>
+    <div id="rn-next" class="rn-next"></div>
+    <div class="rn-prog"><i id="rn-pbar"></i></div>
+    <div class="rn-prog thin"><i id="rn-obar"></i></div>
+    <button id="rn-audio" class="rn-audio hidden" data-ract="audio">🔊 Sound is off. Tap to turn it on</button>
+    <div class="rn-btns"><button id="rn-pause" data-ract="pause">❚❚ Pause</button><button id="rn-skip" data-ract="skip">Skip ›</button><button data-ract="min">Minimise</button><button id="rn-stop" data-ract="stop">Stop</button></div>
+  </div>
+
+  <dialog id="finishdlg">
+    <h2>Not everything is ticked</h2>
+    <p class="muted small">Still open in this workout:</p>
+    <ul id="finishlist" class="finishlist"></ul>
+    <div class="menulist">
+      <button data-fin="back" class="primary">Go back</button>
+      <button data-fin="anyway" class="danger">Finish anyway</button>
+    </div>
+  </dialog>
+
   <dialog id="menu">
     <h2>Menu</h2>
     <div class="menulist">
@@ -50,6 +73,7 @@
       <button data-menu="reorder">Reorder exercises</button>
       <button data-menu="reset-order">Reset order</button>
       <button data-menu="sound">Sound: <span id="soundstate">on</span></button>
+      <button data-menu="voice">Voice cues: <span id="voicestate">off</span></button>
       <button data-menu="discard" class="danger">Discard current workout</button>
       <button data-menu="close">Close</button>
     </div>

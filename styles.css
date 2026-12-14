@@ -231,3 +231,29 @@ dialog#sync input { display: block; width: 100%; box-sizing: border-box; margin:
 .usernote { font-size: 14px; color: #ffd166; padding: 2px 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .blocknote { margin-top: 10px; display: grid; gap: 4px; justify-items: start; }
 #notedlg textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 17px; padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: #0f1a26; color: var(--text); margin: 6px 0 10px; resize: vertical; }
+
+/* Hands-free conditioning runner (14 Dec 2026) */
+.runner { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; padding: calc(var(--safe-t, 0px) + 14px) 16px calc(var(--safe-b, 0px) + 16px); background: #0b1118; color: var(--text); text-align: center; }
+.runner.work { background: #063a20; } .runner.rest { background: #0a2a4a; } .runner.prep { background: #4a3306; } .runner.ready { background: #2a2140; } .runner.paused { background: #262626; } .runner.done { background: #063a20; }
+.rn-top { display: flex; justify-content: space-between; gap: 10px; font-size: 18px; font-weight: 700; opacity: .9; }
+.rn-state { margin-top: 3vh; font-size: 34px; font-weight: 900; letter-spacing: .14em; }
+.rn-clock { font-size: min(34vw, 180px); font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1.05; margin: 1.5vh 0; }
+.rn-label { font-size: 28px; font-weight: 800; line-height: 1.15; }
+.rn-sub { font-size: 18px; opacity: .85; margin-top: 4px; min-height: 22px; }
+.rn-next { margin-top: auto; font-size: 20px; font-weight: 700; opacity: .9; padding-bottom: 10px; }
+.rn-prog { height: 10px; border-radius: 6px; background: rgba(255,255,255,.15); overflow: hidden; margin: 4px 0; }
+.rn-prog.thin { height: 5px; } .rn-prog i { display: block; height: 100%; width: 0; background: #fff; }
+.rn-audio { margin: 10px 0 0; min-height: 48px; border-radius: 12px; background: #7a1f1f; color: #fff; font-weight: 700; }
+.rn-btns { display: flex; gap: 8px; margin-top: 12px; }
+.rn-btns button { flex: 1; min-height: 56px; border-radius: 14px; background: rgba(255,255,255,.14); color: #fff; font-weight: 800; font-size: 17px; }
+.rn-btns button.primary { background: var(--accent); color: var(--accent-ink); }
+.runner.done #rn-pause, .runner.done #rn-skip, .runner.done [data-ract="min"], .runner[data-type="fortime"] #rn-skip { display: none; }
+.blkhint { margin: 6px 2px 0; } .blkstat { margin-top: 8px; font-weight: 800; color: var(--accent); } .blkstat.part { color: var(--warn); }
+.blkmanual { margin-top: 8px; min-height: 44px; width: 100%; border-radius: 12px; background: var(--card2); color: var(--muted); font-weight: 700; }
+.blklog { margin-top: 10px; background: var(--card2); border-radius: 12px; padding: 8px 12px; } .blklog summary, .blkper summary { font-weight: 700; cursor: pointer; padding: 6px 0; }
+.blkfields { display: grid; gap: 8px; margin: 6px 0; } .blkf { display: grid; grid-template-columns: 1fr 110px 54px; align-items: center; gap: 8px; font-size: 15px; }
+.blkf input { min-height: 44px; border-radius: 10px; border: 1px solid var(--line); background: #0f1a26; color: var(--text); font-size: 18px; text-align: center; width: 100%; box-sizing: border-box; }
+.blkf small { color: var(--muted); } .blkf.slim { grid-template-columns: 1fr 40px; } .blkper { margin-top: 6px; }
+.finishlist { max-height: 45vh; overflow-y: auto; margin: 6px 0 12px; padding-left: 20px; font-size: 17px; line-height: 1.4; } .finishlist li.low { color: var(--muted); font-size: 15px; }
+.missflash { outline: 3px solid #ffd166; outline-offset: 3px; border-radius: 12px; animation: missp 1s ease 3; }
+@keyframes missp { 50% { outline-color: transparent; } }

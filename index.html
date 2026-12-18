@@ -70,12 +70,14 @@
       <button data-menu="export-csv">Export log (CSV)</button>
       <button data-menu="sync">Cloud sync <span id="syncstate" class="muted small"></span></button>
       <button data-menu="history">History</button>
+      <button data-menu="plan-editor">Plan editor &amp; import</button>
       <button data-menu="load-fitbod">Load my Fitbod history</button>
       <button data-menu="import-fitbod">Import Fitbod CSV</button>
       <button data-menu="reorder">Reorder exercises</button>
       <button data-menu="reset-order">Reset order</button>
       <button data-menu="sound">Sound: <span id="soundstate">on</span></button>
       <button data-menu="voice">Voice cues: <span id="voicestate">off</span></button>
+      <button data-menu="auto-rest">Auto-start rest: <span id="autoreststate">on</span></button>
       <button data-menu="discard" class="danger">Discard current workout</button>
       <button data-menu="close">Close</button>
     </div>
@@ -126,6 +128,79 @@
     </div>
   </dialog>
 
+  <dialog id="swapdlg">
+    <h2 id="swaptitle">Swap exercise</h2>
+    <p class="muted small" id="swapsub">For this session only. Your base plan stays unchanged.</p>
+    <div id="swapchips" class="quickchips"></div>
+    <label class="muted small">Exercise name
+      <input id="swapname" class="edin wide" type="text" maxlength="100" placeholder="Type or tap an alternative above" autocomplete="off">
+    </label>
+    <div class="typepills" id="swaptype">
+      <button type="button" data-stype="weighted" class="sel">Weighted (kg × reps)</button>
+      <button type="button" data-stype="bodyweight">Bodyweight</button>
+      <button type="button" data-stype="timed">Timed (sec)</button>
+    </div>
+    <div class="menulist">
+      <button data-swap="apply" class="primary">Swap for this session</button>
+      <button data-swap="revert" id="swaprevert" class="hidden">Revert to original</button>
+      <button data-swap="close">Cancel</button>
+    </div>
+  </dialog>
+
+  <dialog id="addexdlg">
+    <h2>Add exercise</h2>
+    <p class="muted small">Added to this session only. Does not change your base plan.</p>
+    <div id="addexchips" class="quickchips"></div>
+    <label class="muted small">Exercise name
+      <input id="addexname" class="edin wide" type="text" maxlength="100" placeholder="e.g. Cable Lateral Raise" autocomplete="off">
+    </label>
+    <div class="typepills" id="addextype">
+      <button type="button" data-atype="weighted" class="sel">Weighted</button>
+      <button type="button" data-atype="bodyweight">Bodyweight</button>
+      <button type="button" data-atype="timed">Timed</button>
+    </div>
+    <div class="addexgrid">
+      <label class="muted small">Sets<input id="addexsets" class="edin wide" type="number" inputmode="numeric" min="1" max="12" value="3"></label>
+      <label class="muted small" id="addexwlbl">Weight (kg)<input id="addexw" class="edin wide" type="number" inputmode="decimal" step="any" min="0" placeholder="optional"></label>
+      <label class="muted small" id="addexrlbl">Reps<input id="addexr" class="edin wide" type="number" inputmode="numeric" min="1" placeholder="10"></label>
+      <label class="muted small">Rest (sec)<input id="addexrest" class="edin wide" type="number" inputmode="numeric" min="0" step="15" value="90"></label>
+    </div>
+    <div class="menulist">
+      <button data-addex="apply" class="primary">Add to this workout</button>
+      <button data-addex="close">Cancel</button>
+    </div>
+  </dialog>
+
+  <dialog id="restdlg">
+    <h2 id="resttitle">Rest timer preset</h2>
+    <p class="muted small" id="restsub">Saved for this exercise across future sessions.</p>
+    <div class="quickchips" id="restpills">
+      <button type="button" data-rsec="60">1:00 (60s)</button>
+      <button type="button" data-rsec="90">1:30 (90s)</button>
+      <button type="button" data-rsec="120">2:00</button>
+      <button type="button" data-rsec="150">2:30</button>
+      <button type="button" data-rsec="180">3:00</button>
+      <button type="button" data-rsec="0">Off</button>
+    </div>
+    <div class="restcustom">
+      <input id="restcustom" class="edin" type="number" inputmode="numeric" min="0" max="600" placeholder="sec">
+      <span class="muted small">seconds</span>
+      <button type="button" data-rest="save" class="primary">Save</button>
+    </div>
+    <label class="pgfb"><input type="checkbox" id="restauto"> Auto-start rest timer on work sets</label>
+    <div class="menulist" style="margin-top:10px">
+      <button data-rest="reset">Reset to default</button>
+      <button data-rest="close">Close</button>
+    </div>
+  </dialog>
+
+  <dialog id="plandlg" class="big-dialog">
+    <div class="dlg-head"><h2>Plan editor</h2><button data-pl="close" class="iconbtn" aria-label="Close">✕</button></div>
+    <div id="plantabs" class="tabs"><button data-pl="tab" data-tab="edit" class="sel">Edit workouts</button><button data-pl="tab" data-tab="io">Import / Export</button></div>
+    <div id="planbody"></div>
+  </dialog>
+
+  <input type="file" id="planfile" accept=".json,application/json" hidden>
   <input type="file" id="fitbodfile" accept=".csv,text/csv" hidden>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>

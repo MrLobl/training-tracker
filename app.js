@@ -46,7 +46,7 @@ function orderedMiddle(w, blocks) {
   return out;
 }
 function moveBlock(blockId, dir) {
-  const w = workoutById(viewWorkoutId); if (!w) return;
+  const w = activeWorkout(viewWorkoutId, currentFor(viewWorkoutId)); if (!w) return;
   const ids = movableBlocks(w).map((b) => b.id);
   const i = ids.indexOf(blockId), j = i + dir;
   if (i < 0 || j < 0 || j >= ids.length) return;
@@ -174,7 +174,7 @@ function newSession(workout, dateStr) {
   return {
     id: uid(), workoutId: workout.id, workoutTitle: workout.title, date: dateStr,
     createdAt: isoLocal(Date.now()), startedAt: null, endedAt: null,
-    planSnapshot: workout, sets: {}, blocks: {},
+    planSnapshot: JSON.parse(JSON.stringify(workout)), sets: {}, blocks: {},
   };
 }
 function currentFor(workoutId) {
@@ -286,16 +286,17 @@ function renderDays() {
 
 function render() {
   renderDays();
-  const w = viewWorkoutId ? workoutById(viewWorkoutId) : null;
+  const baseW = viewWorkoutId ? workoutById(viewWorkoutId) : null;
   const main = $('#main');
-  if (!w) {
+  if (!baseW) {
     $('#wtitle').textContent = 'Rest day';
     $('#wsub').textContent = 'Sunday: rest, optional walk';
     main.innerHTML = `<div class="rest-day card"><div class="big-num">Rest day</div><p class="muted">Pick a day above to see its workout.</p></div>`;
     updateClock();
     return;
   }
-  const sess = currentFor(w.id);
+  const sess = currentFor(baseW.id);
+  const w = activeWorkout(baseW.id, sess);
   const finishedToday = !sess && db.sessions.filter((s) => s.workoutId === w.id && s.date === localDateStr(viewDate)).pop();
   $('#wtitle').textContent = w.title;
   $('#wsub').textContent = w.subtitle || '';
@@ -316,6 +317,7 @@ function render() {
 
   if (reorderMode) html += `<div class="banner reorder-banner">Reorder mode: use ↑ Up / ↓ Down on each card. <button data-act="reorder-done">Done</button></div>`;
   for (const b of orderedBlocks(w)) html += renderBlock(b, sess).replace('>', '>' + reorderBar(b.id, w)); // reorder controls sit inside their own card
+  if (!reorderMode && !finishedToday) html += `<button class="addexbtn" data-act="add-ex">+ Add exercise</button>`;
   if (sess && sess.startedAt && !reorderMode) html += `<button class="finish" data-act="finish">Finish workout</button>`;
   main.innerHTML = html;
   updateClock();
@@ -457,10 +459,16 @@ function exerciseHtml(block, ex, sess) {
       ${st?.userNote ? `<div class="setnoterow"><div></div><div class="usernote" data-act="set-note" data-key="${key}">📝 ${esc(st.userNote)}</div></div>` : ''}
       ${notes ? `<div class="set"><div></div><div class="note">${esc(notes)}</div></div>` : ''}${sideNote}`;
   }).join('');
-  const restTxt = block.type === 'strength' && block.restSec ? ` · rest ${fmtClock(block.restSec)}` : '';
+  const rSec = exerciseRestSec(block, ex);
+  const isCustomRest = RestStore.load()[ex.name] != null;
+  const restPill = `<button class="restpill ${isCustomRest ? 'custom' : ''}" data-act="rest-preset" data-block="${esc(block.id)}" data-ex="${esc(ex.id)}" data-exname="${esc(ex.name)}" aria-label="Rest preset for ${esc(ex.name)}">⏱ ${rSec ? fmtClock(rSec) : 'off'}</button>`;
+  const swapBadge = ex.swappedFrom ? `<div class="swapbadge">⇄ Swapped from ${esc(ex.swappedFrom)} <button data-act="revert-swap" data-block="${esc(block.id)}" data-ex="${esc(ex.id)}">Revert</button></div>` : '';
+  const swapBtn = !block.sessionAdded ? `<button class="swapbtn" data-act="swap-ex" data-block="${esc(block.id)}" data-ex="${esc(ex.id)}">⇄ Swap</button>` : '';
+  const rmBtn = block.sessionAdded ? `<button class="rmexbtn" data-act="remove-added" data-block="${esc(block.id)}">✕ Remove</button>` : '';
+  const addedTag = block.sessionAdded ? '<span class="addedbadge">Added</span>' : '';
   const lastTxt = last ? `Last: ${last.sets.map(fmtSetShort).join(', ')}` : '';
   const lastNotes = last ? last.sets.filter((x) => x.userNote).map((x) => `${x.warmup ? 'warm-up' : 'set'} “${x.userNote}”`) : [];
-  return `<h3>${esc(ex.name)}</h3><div class="meta">${ex.sets.filter((s) => !s.warmup).length} work sets${restTxt}${ex.note ? ' · ' + esc(ex.note) : ''}${matchAllPill(block, ex, sess, metric)}</div>
+  return `<div class="exhead"><h3>${esc(ex.name)}${addedTag}</h3><div class="exacts">${swapBtn}${rmBtn}</div></div>${swapBadge}<div class="meta">${ex.sets.filter((s) => !s.warmup).length} work sets${restPill}${ex.note ? ' · ' + esc(ex.note) : ''}${matchAllPill(block, ex, sess, metric)}</div>
     ${lastTxt ? `<div class="last">${esc(lastTxt)}</div>` : ''}${lastNotes.length ? `<div class="last">Last notes: ${esc(lastNotes.join('; '))}</div>` : ''}<div class="sets">${rows}</div>`;
 }
 function fmtShortDate(ds) { const [y, m, d] = ds.split('-'); return `${+d}/${+m}`; }
@@ -488,7 +496,7 @@ function stepper(key, field, value, unit, step, text) {
 
 // The first not-done strength set in plan order (supersets go round by round).
 function nextSetKey(sess) {
-  const w = workoutById(viewWorkoutId); if (!w) return null;
+  const w = activeWorkout(viewWorkoutId, sess); if (!w) return null;
   for (const b of orderedBlocks(w)) {
     const exs = blockExercises(b);
     if (!exs.length) { for (let n = 0; n < (b.leadWarmups || []).length; n++) { const k = leadKey(b, b, n); if (!sess?.sets[k]?.doneAt) return k; } continue; }
@@ -508,7 +516,7 @@ function nextSetKey(sess) {
 
 function findSet(key) {
   const [blockId, exId, idx] = key.split('|');
-  const w = workoutById(viewWorkoutId);
+  const w = activeWorkout(viewWorkoutId, currentFor(viewWorkoutId));
   const b = w.blocks.find((x) => x.id === blockId) || [...plan.workouts.flatMap((x) => x.blocks)].find((x) => x.id === blockId);
   const ex = blockExercises(b).find((x) => x.id === exId);
   if (/^L\d+$/.test(idx)) { const n = +idx.slice(1); return { b, ex, idx: 'L' + n, p: Object.assign({ warmup: true }, (b.leadWarmups || [])[n] || {}) }; }
@@ -913,7 +921,7 @@ function renderTimer() {
     <div class="prog"><i style="width:${(prog * 100).toFixed(1)}%"></i></div><div class="tbtns">${btns}</div>`;
 }
 function flash() { const el = $('#timer'); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
-function findBlock(id) { for (const w of [workoutById(viewWorkoutId), ...plan.workouts]) { if (!w) continue; const b = w.blocks.find((x) => x.id === id); if (b) return b; } return null; }
+function findBlock(id) { for (const w of [activeWorkout(viewWorkoutId, currentFor(viewWorkoutId)), workoutById(viewWorkoutId), ...plan.workouts]) { if (!w) continue; const b = w.blocks.find((x) => x.id === id); if (b) return b; } return null; }
 
 
 // The AMRAP clock has its own state so rest timers / hold timers in the shared bottom bar never wipe it.
@@ -1044,7 +1052,7 @@ function ensureSetRecord(s, key) {
   const st = s.sets[key] || (s.sets[key] = Object.assign({}, prefill(s, b, ex, idx), {
     blockId: b.id, exerciseId: ex.id, exercise: ex.name, idx, warmup: !!p.warmup, note: p.note || '',
     target: { weightKg: p.weightKg ?? null, reps: p.reps ?? null, repsMax: p.repsMax ?? null, durationSec: p.durationSec ?? null },
-  }));
+  }, ex.swappedFrom ? { swappedFrom: ex.swappedFrom } : {}, b.sessionAdded ? { sessionAdded: true } : {}));
   return { st, b, ex, idx, p };
 }
 function parseTyped(str) {
@@ -1099,7 +1107,7 @@ function matchAllPill(block, ex, sess, metric) {
 }
 function matchAll(blockId, exId, w) {
   const s = ensureSession(viewWorkoutId); if (!s) return;
-  const wk = workoutById(viewWorkoutId);
+  const wk = activeWorkout(viewWorkoutId, s);
   const b = wk.blocks.find((x) => x.id === blockId); if (!b) return;
   const ex = blockExercises(b).find((x) => x.id === exId); if (!ex) return;
   for (const x of workSetWeights(b, ex, s)) {
@@ -1147,6 +1155,11 @@ document.addEventListener('click', (e) => {
   unlockAudio();
   const act = btn.dataset.act;
   if (act === 'match-all') { matchAll(btn.dataset.block, btn.dataset.ex, +btn.dataset.w); return; }
+  if (act === 'rest-preset') { openRestDialog(btn.dataset.block, btn.dataset.ex, btn.dataset.exname); return; }
+  if (act === 'swap-ex') { openSwapDialog(btn.dataset.block, btn.dataset.ex); return; }
+  if (act === 'revert-swap') { revertSwap(btn.dataset.block, btn.dataset.ex); return; }
+  if (act === 'add-ex') { openAddExDialog(); return; }
+  if (act === 'remove-added') { removeAddedEx(btn.dataset.block); return; }
   if (act === 'move') { moveBlock(btn.dataset.block, +btn.dataset.dir); return; }
   if (act === 'reorder-done') { reorderMode = false; render(); return; }
   if (act === 'start') {
@@ -1262,7 +1275,7 @@ $('#clock').addEventListener('click', () => {
   const s = ensureSession(viewWorkoutId); if (!s) return;
   startClock(s); save(); keepAwake(true); render();
 });
-$('#menubtn').addEventListener('click', () => { $('#soundstate').textContent = db.settings.sound ? 'on' : 'off'; $('#voicestate').textContent = db.settings.voice ? 'on' : 'off'; $('#menu').showModal(); });
+$('#menubtn').addEventListener('click', () => { $('#soundstate').textContent = db.settings.sound ? 'on' : 'off'; $('#voicestate').textContent = db.settings.voice ? 'on' : 'off'; $('#autoreststate').textContent = db.settings.autoRest !== false ? 'on' : 'off'; $('#menu').showModal(); });
 
 function toggleSet(key) {
   const s = ensureSession(viewWorkoutId); if (!s) return;
@@ -1274,22 +1287,23 @@ function toggleSet(key) {
     blockId: b.id, exerciseId: ex.id, exercise: ex.name, idx, warmup: !!p.warmup,
     target: { weightKg: p.weightKg ?? null, reps: p.reps ?? null, repsMax: p.repsMax ?? null, durationSec: p.durationSec ?? null },
     note: p.note || '', doneAt: isoLocal(Date.now()),
-  });
+  }, ex.swappedFrom ? { swappedFrom: ex.swappedFrom } : {}, b.sessionAdded ? { sessionAdded: true } : {});
   startClock(s);
   save(); keepAwake(true);
-  // Rest: straight sets -> after each set. Supersets -> after the round (all exercises done for that round).
-  // No rest timer after the extra lead warm-up sets added on 10 Dec 2026.
-  if (b.restSec && !(typeof idx === 'string' && idx.startsWith('L'))) {
+  // Rest (v18): per-exercise preset + auto-start toggle; skip warm-up sets, last set before cool-down, and active conditioning runs.
+  const isWarmup = !!p.warmup || (typeof idx === 'string' && idx.startsWith('L'));
+  const rSec = exerciseRestSec(b, ex);
+  if (db.settings.autoRest !== false && rSec > 0 && !isWarmup) {
     let go = true;
     if (b.type === 'superset') {
       go = b.exercises.every((x) => idx >= x.sets.length || s.sets[setKey(b.id, x.id, idx)]?.doneAt);
     }
-    if (go && hasLaterWork(b, idx)) startRest(b.restSec, b.type === 'superset' ? `After ${b.name}` : `After ${ex.name}`);
+    if (go && hasLaterWork(b, idx)) startRest(rSec, b.type === 'superset' ? `After ${b.name}` : `After ${ex.name}`);
   }
   render();
 }
 function hasLaterWork(b, idx) {
-  const w = workoutById(viewWorkoutId);
+  const w = activeWorkout(viewWorkoutId, currentFor(viewWorkoutId));
   const ob = orderedBlocks(w);
   const bi = ob.indexOf(b);
   const moreInBlock = blockExercises(b).some((x) => x.sets.length > idx + 1);
@@ -1301,7 +1315,7 @@ function adjustSet(key, field, d) {
   const st = s.sets[key] || (s.sets[key] = Object.assign({}, prefill(s, b, ex, idx), {
     blockId: b.id, exerciseId: ex.id, exercise: ex.name, idx, warmup: !!p.warmup, note: p.note || '',
     target: { weightKg: p.weightKg ?? null, reps: p.reps ?? null, repsMax: p.repsMax ?? null, durationSec: p.durationSec ?? null },
-  }));
+  }, ex.swappedFrom ? { swappedFrom: ex.swappedFrom } : {}, b.sessionAdded ? { sessionAdded: true } : {}));
   const cur = st[field] ?? 0;
   let nv;
   if (field === 'weightKg') {
@@ -1348,7 +1362,7 @@ function missingItems(s, w) {
 let finishMissing = [];
 function finishSession() {
   const s = currentFor(viewWorkoutId); if (!s) return;
-  const miss = missingItems(s, workoutById(viewWorkoutId));
+  const miss = missingItems(s, activeWorkout(viewWorkoutId, s));
   if (!miss.length) { if (confirm('Finish this workout and save it to history?')) doFinish(s); return; }
   finishMissing = miss;
   $('#finishlist').innerHTML = miss.slice(0, 12).map((m) => `<li class="${m.low ? 'low' : ''}">${esc(m.text)}</li>`).join('') + (miss.length > 12 ? `<li class="low">and ${miss.length - 12} more</li>` : '');
@@ -1417,6 +1431,8 @@ function onMenu(a) {
   else if (a === 'copy-log') copyLog('export');
   else if (a === 'export-csv') exportLog('csv');
   else if (a === 'history') { showHistory(); }
+  else if (a === 'plan-editor') { openPlanEditor(); }
+  else if (a === 'auto-rest') { db.settings.autoRest = db.settings.autoRest === false; save(); $('#autoreststate').textContent = db.settings.autoRest !== false ? 'on' : 'off'; toast('Auto-start rest ' + (db.settings.autoRest !== false ? 'on' : 'off')); }
   else if (a === 'sync') { openSync(); }
   else if (a === 'load-fitbod') { loadPrebuiltFitbod(); }
   else if (a === 'import-fitbod') { $('#menu').close(); $('#fitbodfile').value = ''; $('#fitbodfile').click(); }
@@ -1445,7 +1461,7 @@ function exportRows() {
       rows.push(Object.assign({}, base, {
         block: st.blockId, item: st.exercise, kind: st.warmup ? 'warmup' : 'work', set: setLabelFor(s, st),
         weight_kg: st.weightKg ?? '', reps: st.reps ?? '', duration_s: st.durationSec ?? '', distance_m: '', calories: '',
-        logged_at: st.doneAt || '', done: !!st.doneAt, note: joinNote(st.note, st.userNote),
+        logged_at: st.doneAt || '', done: !!st.doneAt, note: [st.note, st.swappedFrom ? 'swapped from ' + st.swappedFrom : '', st.sessionAdded ? 'added to session' : '', st.userNote ? 'Note: ' + st.userNote : ''].filter(Boolean).join(' · '),
       }));
     }
     const w = s.planSnapshot || workoutById(s.workoutId);
@@ -2307,7 +2323,8 @@ function pgSessionDetailHtml(id) {
     sets.forEach((x) => seen.add(x.key));
     if (!sets.length) return '';
     let wn = 0, n = 0;
-    return `<div class="hgroup"><div class="hname">${esc(ex.name)}</div>${sets.map((x) => {
+    const tag = ex.swappedFrom ? ` <span class="muted small">(swapped from ${esc(ex.swappedFrom)})</span>` : (b.sessionAdded ? ' <span class="addedbadge">Added</span>' : '');
+    return `<div class="hgroup"><div class="hname">${esc(ex.name)}${tag}</div>${sets.map((x) => {
       const lead = String(x.key).split('|')[2].startsWith('L');
       const lab = x.warmup || lead ? `W${++wn}` : `${++n}`;
       return `<div class="hset ${x.warmup ? 'wu' : ''} ${x.doneAt ? '' : 'notdone'}"><span class="sn">${lab}</span> ${esc(pgSetText(x))}${x.warmup ? ' (warm-up)' : ''}${x.doneAt ? '' : ' · not ticked'}${x.added ? ' · added' : ''}${x.userNote ? `<div class="pgnote">📝 ${esc(x.userNote)}</div>` : ''}</div>`;
@@ -2556,6 +2573,630 @@ async function syncEdits(manual, onlyId) {
 }
 function refreshAll() { try { render(); } catch {} refreshProgressIfOpen(); }
 
+
+// ---------- v18: per-exercise rest presets, mid-workout swap/add, in-app plan editor & block import (19 Dec 2026) ----------
+const RestStore = {
+  KEY: 'tt.rest.v1',
+  load() { try { return JSON.parse(localStorage.getItem(this.KEY)) || {}; } catch { return {}; } },
+  save(o) { localStorage.setItem(this.KEY, JSON.stringify(o)); },
+};
+const PlanStore = {
+  KEY: 'tt.plan.v1',
+  load() { try { return JSON.parse(localStorage.getItem(this.KEY)) || null; } catch { return null; } },
+  save(p) { localStorage.setItem(this.KEY, JSON.stringify(p)); },
+  clear() { try { localStorage.removeItem(this.KEY); } catch {} },
+};
+let defaultPlan = null;
+
+function activeWorkout(workoutId, sess) {
+  if (sess && sess.planSnapshot) return sess.planSnapshot;
+  return workoutId ? workoutById(workoutId) : null;
+}
+
+// Smart rest defaults (if not explicitly set by user or plan): 180s compounds, 60s core/calves/holds, 90s accessories.
+function smartRestDefault(ex) {
+  const n = String(ex?.name || '');
+  if (ex?.metric === 'time' || /plank|side bridge|dead bug|crunch|calf|hanging leg|inverted hang|front lever|scapula/i.test(n)) return 60;
+  if (/deadlift|squat|barbell bench|push press|bent over barbell row|leg press|hip thrust|romanian deadlift/i.test(n)) return 180;
+  return 90;
+}
+function planRestSec(block, ex) {
+  if (ex && ex.restSec != null) return ex.restSec;
+  if (block && block.restSec != null) return block.restSec;
+  return smartRestDefault(ex);
+}
+function exerciseRestSec(block, ex) {
+  const saved = RestStore.load();
+  if (ex && saved[ex.name] != null) return saved[ex.name];
+  return planRestSec(block, ex);
+}
+
+// Rest preset dialog
+let restCtx = null;
+function openRestDialog(blockId, exId, exName) {
+  const w = activeWorkout(viewWorkoutId, currentFor(viewWorkoutId));
+  const b = w && w.blocks.find((x) => x.id === blockId);
+  const ex = b && blockExercises(b).find((x) => x.id === exId);
+  const name = ex ? ex.name : exName;
+  const defSec = planRestSec(b, ex || { name });
+  const cur = exerciseRestSec(b, ex || { name });
+  restCtx = { name, defSec };
+  $('#resttitle').textContent = `Rest · ${name}`;
+  $('#restsub').textContent = `Default: ${defSec ? fmtClock(defSec) : 'off'}. Saved for future sessions.`;
+  $('#restcustom').value = cur;
+  $('#restauto').checked = db.settings.autoRest !== false;
+  $('#restpills').querySelectorAll('button').forEach((btn) => btn.classList.toggle('sel', +btn.dataset.rsec === cur));
+  $('#restdlg').showModal();
+}
+function saveRestPreset(sec) {
+  if (!restCtx) return;
+  const v = Math.max(0, Math.min(600, Math.round(+sec || 0)));
+  const all = RestStore.load();
+  all[restCtx.name] = v;
+  RestStore.save(all);
+  $('#restdlg').close();
+  render();
+  toast(v ? `Rest set to ${fmtClock(v)} for ${restCtx.name}` : `Rest timer off for ${restCtx.name}`);
+}
+$('#restdlg').addEventListener('click', (e) => {
+  const pill = e.target.closest('[data-rsec]');
+  if (pill) { saveRestPreset(+pill.dataset.rsec); return; }
+  const b = e.target.closest('[data-rest]'); if (!b) return;
+  const a = b.dataset.rest;
+  if (a === 'close') $('#restdlg').close();
+  else if (a === 'save') saveRestPreset($('#restcustom').value);
+  else if (a === 'reset' && restCtx) {
+    const all = RestStore.load(); delete all[restCtx.name]; RestStore.save(all);
+    $('#restdlg').close(); render(); toast('Reset to default rest');
+  }
+});
+$('#restauto').addEventListener('change', (e) => {
+  db.settings.autoRest = !!e.target.checked; save();
+  const el = $('#autoreststate'); if (el) el.textContent = db.settings.autoRest ? 'on' : 'off';
+});
+
+// ---------- Mid-workout exercise swap & add (session-only) ----------
+const SWAP_SUGGESTIONS = [
+  [/bench press/i, ['Dumbbell Bench Press', 'Incline Barbell Bench Press', 'Machine Chest Press', 'Smith Machine Bench Press', 'Dumbbell Incline Bench Press']],
+  [/push press|shoulder press/i, ['Dumbbell Shoulder Press', 'Seated Overhead Press', 'Machine Shoulder Press', 'Landmine Press', 'Arnold Press']],
+  [/deadlift/i, ['Trap Bar Deadlift', 'Romanian Deadlift', 'Rack Pull', 'Hip Thrust', 'Back Extension']],
+  [/squat/i, ['Leg Press', 'Hack Squat', 'Goblet Squat', 'Dumbbell Step Up', 'Bodyweight Bulgarian Split Squat']],
+  [/row/i, ['Chest Supported Row', 'Dumbbell Row', 'Wide Grip Cable Row', 'Incline Dumbbell Row', 'T-Bar Row']],
+  [/pull up|pulldown/i, ['Wide Grip Lat Pulldown', 'Assisted Pull Up', 'Neutral Grip Pull Up', 'Straight Arm Pulldown', 'Chin Up']],
+  [/dip/i, ['Close Grip Bench Press', 'Cable Tricep Pushdown', 'Machine Chest Press', 'Seated Overhead Tricep Extension']],
+  [/curl/i, ['Dumbbell Bicep Curl', 'Hammer Curls', 'Cable Bicep Curl', 'EZ Bar Curl', 'Spider Curls']],
+  [/tricep/i, ['Cable Tricep Pushdown', 'Rope Pushdown', 'Skullcrusher', 'Dumbbell Overhead Tricep Extension']],
+  [/lateral|fly|delt/i, ['Dumbbell Lateral Raise', 'Cable Lateral Raise', 'Machine Fly', 'Single Arm Rear Delt Fly', 'Face Pull']],
+  [/leg curl|leg ext|calf|thrust|split/i, ['Lying Leg Curl', 'Seated Leg Curl', 'Leg Extension', 'Seated Machine Calf Press', 'Standing Calf Raise', 'Hip Thrust']],
+  [/plank|bridge|crunch|dead bug|leg raise|lever/i, ['Plank', 'Side Bridge', 'Cable Crunch', 'Dead Bug', 'Hanging Leg Raise', 'Ab Wheel Rollout']],
+];
+const QUICK_ADD_EXERCISES = ['Cable Lateral Raise', 'Face Pull', 'Cable Tricep Pushdown', 'Hammer Curls', 'Cable Crunch', 'Plank', 'Dip', 'Hanging Leg Raise'];
+
+function swapSuggestionsFor(name) {
+  const out = [];
+  for (const [re, list] of SWAP_SUGGESTIONS) if (re.test(name)) list.forEach((x) => { if (x !== name && !out.includes(x)) out.push(x); });
+  for (const l of pgLiftNames(false)) { if (l.name !== name && !out.includes(l.name) && out.length < 8) out.push(l.name); }
+  return out.slice(0, 8);
+}
+function guessExType(name) {
+  if (/plank|side bridge|hold|dead hang/i.test(name)) return 'timed';
+  if (/pull up|chin up|^dip$|dead bug|hanging leg|inverted hang|push up/i.test(name)) return 'bodyweight';
+  return 'weighted';
+}
+
+let swapCtx = null;
+function setTypePills(containerSel, attr, val) {
+  $(containerSel).querySelectorAll('button').forEach((b) => b.classList.toggle('sel', b.dataset[attr] === val));
+}
+function getTypePill(containerSel, attr) {
+  const sel = $(containerSel + ' button.sel');
+  return sel ? sel.dataset[attr] : 'weighted';
+}
+function openSwapDialog(blockId, exId) {
+  const s = currentFor(viewWorkoutId);
+  const w = activeWorkout(viewWorkoutId, s);
+  const b = w && w.blocks.find((x) => x.id === blockId);
+  const ex = b && blockExercises(b).find((x) => x.id === exId);
+  if (!ex) return;
+  const exKey = `${blockId}|${exId}`;
+  const existingSwap = s?.swaps?.[exKey];
+  const origName = existingSwap ? existingSwap.originalName : ex.name;
+  swapCtx = { blockId, exId, origName };
+  $('#swaptitle').textContent = `Swap · ${ex.name}`;
+  $('#swapsub').textContent = existingSwap ? `Originally ${origName}. For this session only.` : 'For this session only. Your base plan stays unchanged.';
+  const sugs = swapSuggestionsFor(origName);
+  $('#swapchips').innerHTML = sugs.map((n) => `<button type="button" data-swapchip="${esc(n)}">${esc(n)}</button>`).join('');
+  $('#swapname').value = '';
+  const curType = ex.metric === 'time' ? 'timed' : (ex.bodyweight ? 'bodyweight' : 'weighted');
+  setTypePills('#swaptype', 'stype', curType);
+  $('#swaprevert').classList.toggle('hidden', !existingSwap);
+  $('#swaprevert').textContent = existingSwap ? `Revert to ${origName}` : 'Revert to original';
+  $('#swapdlg').showModal();
+}
+function applySwap() {
+  if (!swapCtx) return;
+  const newName = $('#swapname').value.trim();
+  if (!newName) { toast('Enter or pick an exercise name'); return; }
+  const newType = getTypePill('#swaptype', 'stype');
+  const s = ensureSession(viewWorkoutId); if (!s) return;
+  if (!s.planSnapshot) s.planSnapshot = JSON.parse(JSON.stringify(workoutById(viewWorkoutId)));
+  const b = s.planSnapshot.blocks.find((x) => x.id === swapCtx.blockId);
+  const ex = b && blockExercises(b).find((x) => x.id === swapCtx.exId);
+  if (!ex) return;
+  const exKey = `${swapCtx.blockId}|${swapCtx.exId}`;
+  s.swaps = s.swaps || {};
+  if (!s.swaps[exKey]) {
+    s.swaps[exKey] = {
+      originalName: ex.name,
+      originalMetric: ex.metric || 'reps',
+      originalBodyweight: !!ex.bodyweight,
+      originalSets: JSON.parse(JSON.stringify(ex.sets)),
+    };
+  }
+  const origName = s.swaps[exKey].originalName;
+  const typeChanged = (ex.metric === 'time') !== (newType === 'timed') || (!!ex.bodyweight) !== (newType === 'bodyweight');
+  ex.name = newName;
+  ex.swappedFrom = origName;
+  ex.metric = newType === 'timed' ? 'time' : 'reps';
+  ex.bodyweight = newType === 'bodyweight';
+  // Adjust set targets cleanly if swapping type or name so stale weights don't bleed into a different lift.
+  ex.sets = ex.sets.map((st) => {
+    const c = Object.assign({}, st);
+    if (newType === 'timed') { delete c.weightKg; delete c.reps; delete c.repsMax; c.durationSec = c.durationSec || 30; }
+    else if (newType === 'bodyweight') { delete c.weightKg; delete c.durationSec; c.reps = c.reps || 10; }
+    else { delete c.durationSec; if (typeChanged) c.weightKg = null; c.reps = c.reps || 10; }
+    return c;
+  });
+  // Update any already-logged sets for this exercise; drop unticked stale records so new prefill applies.
+  const prefix = `${swapCtx.blockId}|${swapCtx.exId}|`;
+  for (const [k, st] of Object.entries(s.sets)) {
+    if (!k.startsWith(prefix)) continue;
+    if (!st.doneAt) { delete s.sets[k]; continue; }
+    st.exercise = newName;
+    st.swappedFrom = origName;
+  }
+  save(); $('#swapdlg').close(); render();
+  toast(`Swapped to ${newName} for this session`);
+}
+function revertSwap(blockId, exId) {
+  const s = currentFor(viewWorkoutId); if (!s || !s.swaps) return;
+  const exKey = `${blockId}|${exId}`;
+  const orig = s.swaps[exKey]; if (!orig) return;
+  const b = s.planSnapshot?.blocks.find((x) => x.id === blockId);
+  const ex = b && blockExercises(b).find((x) => x.id === exId);
+  if (!ex) return;
+  ex.name = orig.originalName;
+  ex.metric = orig.originalMetric;
+  ex.bodyweight = orig.originalBodyweight;
+  ex.sets = JSON.parse(JSON.stringify(orig.originalSets));
+  delete ex.swappedFrom;
+  delete s.swaps[exKey];
+  if (!Object.keys(s.swaps).length) delete s.swaps;
+  const prefix = `${blockId}|${exId}|`;
+  for (const [k, st] of Object.entries(s.sets)) {
+    if (!k.startsWith(prefix)) continue;
+    if (!st.doneAt) { delete s.sets[k]; continue; }
+    st.exercise = orig.originalName;
+    delete st.swappedFrom;
+  }
+  save(); if ($('#swapdlg').open) $('#swapdlg').close(); render();
+  toast(`Reverted to ${orig.originalName}`);
+}
+$('#swapdlg').addEventListener('click', (e) => {
+  const ch = e.target.closest('[data-swapchip]');
+  if (ch) {
+    const n = ch.dataset.swapchip;
+    $('#swapname').value = n;
+    setTypePills('#swaptype', 'stype', guessExType(n));
+    $('#swapchips').querySelectorAll('button').forEach((b) => b.classList.toggle('sel', b === ch));
+    return;
+  }
+  const tp = e.target.closest('[data-stype]');
+  if (tp) { setTypePills('#swaptype', 'stype', tp.dataset.stype); return; }
+  const b = e.target.closest('[data-swap]'); if (!b) return;
+  if (b.dataset.swap === 'close') $('#swapdlg').close();
+  else if (b.dataset.swap === 'apply') applySwap();
+  else if (b.dataset.swap === 'revert' && swapCtx) revertSwap(swapCtx.blockId, swapCtx.exId);
+});
+
+// Add extra exercise mid-workout
+function updateAddExFields(t) {
+  $('#addexwlbl').classList.toggle('hidden', t !== 'weighted');
+  $('#addexrlbl').childNodes[0].textContent = t === 'timed' ? 'Seconds' : 'Reps';
+  $('#addexr').placeholder = t === 'timed' ? '45' : '10';
+}
+function openAddExDialog() {
+  const sugs = [...new Set([...QUICK_ADD_EXERCISES, ...pgLiftNames(false).slice(0, 6).map((x) => x.name)])].slice(0, 8);
+  $('#addexchips').innerHTML = sugs.map((n) => `<button type="button" data-addchip="${esc(n)}">${esc(n)}</button>`).join('');
+  $('#addexname').value = '';
+  $('#addexsets').value = '3';
+  $('#addexw').value = '';
+  $('#addexr').value = '10';
+  $('#addexrest').value = '90';
+  setTypePills('#addextype', 'atype', 'weighted');
+  updateAddExFields('weighted');
+  $('#addexdlg').showModal();
+}
+function applyAddEx() {
+  const name = $('#addexname').value.trim();
+  if (!name) { toast('Enter an exercise name'); return; }
+  const type = getTypePill('#addextype', 'atype');
+  const numSets = Math.max(1, Math.min(12, Math.round(+$('#addexsets').value || 3)));
+  const w = $('#addexw').value === '' ? null : edNum($('#addexw').value, false);
+  const r = $('#addexr').value === '' ? null : edNum($('#addexr').value, true);
+  const restSec = Math.max(0, Math.min(600, Math.round(+$('#addexrest').value || 0)));
+  const s = ensureSession(viewWorkoutId); if (!s) return;
+  if (!s.planSnapshot) s.planSnapshot = JSON.parse(JSON.stringify(workoutById(viewWorkoutId)));
+  const bid = 'add-' + uid();
+  const oneSet = type === 'timed'
+    ? { durationSec: r || 30 }
+    : type === 'bodyweight'
+      ? { reps: r || 10 }
+      : Object.assign({ reps: r || 10 }, w != null ? { weightKg: w } : {});
+  const block = {
+    type: 'strength', id: bid, name, restSec,
+    bodyweight: type === 'bodyweight',
+    metric: type === 'timed' ? 'time' : 'reps',
+    sessionAdded: true,
+    sets: Array.from({ length: numSets }, () => Object.assign({}, oneSet)),
+  };
+  const blocks = s.planSnapshot.blocks;
+  const cdIdx = blocks.findIndex((x) => isMob(x) && x.phase === 'cooldown');
+  if (cdIdx >= 0) blocks.splice(cdIdx, 0, block); else blocks.push(block);
+  s.addedBlocks = s.addedBlocks || [];
+  s.addedBlocks.push(bid);
+  startClock(s); save(); $('#addexdlg').close(); render();
+  const el = document.querySelector(`section[data-block="${CSS.escape(bid)}"]`);
+  if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  toast(`Added ${name} to this workout`);
+}
+function removeAddedEx(blockId) {
+  const s = currentFor(viewWorkoutId); if (!s || !s.planSnapshot) return;
+  const b = s.planSnapshot.blocks.find((x) => x.id === blockId && x.sessionAdded);
+  if (!b) return;
+  if (!confirm(`Remove added exercise "${b.name}" from this workout?`)) return;
+  s.planSnapshot.blocks = s.planSnapshot.blocks.filter((x) => x.id !== blockId);
+  if (s.addedBlocks) { s.addedBlocks = s.addedBlocks.filter((x) => x !== blockId); if (!s.addedBlocks.length) delete s.addedBlocks; }
+  for (const k of Object.keys(s.sets)) if (k.startsWith(blockId + '|')) delete s.sets[k];
+  save(); render(); toast(`Removed ${b.name}`);
+}
+$('#addexdlg').addEventListener('click', (e) => {
+  const ch = e.target.closest('[data-addchip]');
+  if (ch) {
+    const n = ch.dataset.addchip;
+    $('#addexname').value = n;
+    const t = guessExType(n);
+    setTypePills('#addextype', 'atype', t); updateAddExFields(t);
+    $('#addexrest').value = String(smartRestDefault({ name: n, metric: t === 'timed' ? 'time' : 'reps' }));
+    return;
+  }
+  const tp = e.target.closest('[data-atype]');
+  if (tp) { setTypePills('#addextype', 'atype', tp.dataset.atype); updateAddExFields(tp.dataset.atype); return; }
+  const b = e.target.closest('[data-addex]'); if (!b) return;
+  if (b.dataset.addex === 'close') $('#addexdlg').close();
+  else if (b.dataset.addex === 'apply') applyAddEx();
+});
+
+// ---------- In-app Plan Editor & Block JSON Import/Export ----------
+let plTab = 'edit', plDraft = null, plWorkoutId = null, plScope = 'base', plImportText = '', plImportPreview = null, plImportErr = '';
+
+function validatePlan(obj) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { ok: false, error: 'Plan must be a JSON object.' };
+  if (typeof obj.name !== 'string' || !obj.name.trim()) return { ok: false, error: 'Missing plan "name" (string).' };
+  if (!Array.isArray(obj.workouts) || !obj.workouts.length) return { ok: false, error: 'Plan must have a non-empty "workouts" array.' };
+  let exCount = 0, blkCount = 0;
+  for (let i = 0; i < obj.workouts.length; i++) {
+    const w = obj.workouts[i];
+    if (!w || typeof w !== 'object' || typeof w.id !== 'string' || !w.id || typeof w.title !== 'string' || !Array.isArray(w.blocks)) {
+      return { ok: false, error: `Workout #${i + 1} needs "id", "title", and a "blocks" array.` };
+    }
+    for (let j = 0; j < w.blocks.length; j++) {
+      const b = w.blocks[j];
+      if (!b || typeof b !== 'object' || typeof b.id !== 'string' || typeof b.type !== 'string') {
+        return { ok: false, error: `Workout "${w.title}" block #${j + 1} needs "id" and "type".` };
+      }
+      blkCount++;
+      if (b.type === 'strength') { if (!Array.isArray(b.sets)) return { ok: false, error: `"${b.name || b.id}" needs a "sets" array.` }; exCount++; }
+      else if (b.type === 'superset') {
+        if (!Array.isArray(b.exercises) || !b.exercises.length) return { ok: false, error: `Superset "${b.name || b.id}" needs "exercises".` };
+        exCount += b.exercises.length;
+      }
+    }
+  }
+  if (obj.weekdays && typeof obj.weekdays !== 'object') return { ok: false, error: '"weekdays" must be an object.' };
+  if (obj.weeks && !Array.isArray(obj.weeks)) return { ok: false, error: '"weeks" must be an array.' };
+  return {
+    ok: true,
+    summary: {
+      name: obj.name,
+      blockStart: obj.blockStart || '–',
+      workoutCount: obj.workouts.length,
+      workoutNames: obj.workouts.map((w) => w.title),
+      blockCount: blkCount,
+      exerciseCount: exCount,
+      weeks: Array.isArray(obj.weeks) ? obj.weeks.length : 0,
+    },
+  };
+}
+
+function applyNewPlan(newPlan, saveToStore) {
+  plan = JSON.parse(JSON.stringify(newPlan));
+  if (saveToStore) PlanStore.save(plan); else PlanStore.clear();
+  weekWorkoutCache.clear();
+  if (!plan.workouts.some((w) => w.id === viewWorkoutId)) viewWorkoutId = scheduledWorkoutId(viewDate || new Date());
+  render();
+}
+
+function openPlanEditor() {
+  $('#menu').close();
+  plTab = 'edit';
+  plDraft = JSON.parse(JSON.stringify(plan));
+  plWorkoutId = (viewWorkoutId && plDraft.workouts.some((w) => w.id === viewWorkoutId)) ? viewWorkoutId : plDraft.workouts[0]?.id;
+  plScope = 'base';
+  plImportText = ''; plImportPreview = null; plImportErr = '';
+  renderPlanEditor();
+  $('#plandlg').showModal();
+  $('#planbody').scrollTop = 0;
+}
+
+function plEffectiveWorkout() {
+  const base = plDraft.workouts.find((w) => w.id === plWorkoutId);
+  if (!base) return null;
+  if (plScope === 'base') return base;
+  const wk = (plDraft.weeks || [])[+plScope - 1];
+  return applyWeekPatch(base, wk?.patch?.[plWorkoutId]);
+}
+function plEnsureWeekPatch(wkNum, wid) {
+  const wk = (plDraft.weeks || [])[wkNum - 1]; if (!wk) return null;
+  wk.patch = wk.patch || {};
+  wk.patch[wid] = wk.patch[wid] || {};
+  wk.patch[wid].blocks = wk.patch[wid].blocks || {};
+  return wk.patch[wid].blocks;
+}
+
+function plEditHtml() {
+  const isCustom = !!PlanStore.load();
+  const w = plEffectiveWorkout();
+  if (!w) return '<p class="muted">No workouts in plan.</p>';
+  const wOpts = plDraft.workouts.map((x) => `<option value="${esc(x.id)}" ${x.id === plWorkoutId ? 'selected' : ''}>${esc(x.title)}</option>`).join('');
+  const sOpts = `<option value="base" ${plScope === 'base' ? 'selected' : ''}>Base plan (default)</option>` +
+    (plDraft.weeks || []).map((wk) => `<option value="${wk.n}" ${String(plScope) === String(wk.n) ? 'selected' : ''}>Week ${wk.n} (${esc(wk.theme)})</option>`).join('');
+  const blocks = w.blocks || [];
+  const cards = blocks.map((b, bi) => {
+    const canMove = plScope === 'base' && b.type !== 'mobility';
+    const mv = canMove ? `<button class="plmove" data-pl="mv" data-bi="${bi}" data-dir="-1" ${bi <= 0 || blocks[bi - 1]?.type === 'mobility' ? 'disabled' : ''} aria-label="Move up">↑</button>
+      <button class="plmove" data-pl="mv" data-bi="${bi}" data-dir="1" ${bi >= blocks.length - 1 || blocks[bi + 1]?.type === 'mobility' ? 'disabled' : ''} aria-label="Move down">↓</button>` : '';
+    if (b.type === 'mobility' || (b.type !== 'strength' && b.type !== 'superset')) {
+      return `<div class="plcard"><div class="plcard-head"><div style="flex:1"><b>${esc(b.name || b.id)}</b> <span class="muted small">(${esc(b.type)})</span></div>${mv}</div></div>`;
+    }
+    const exRows = (ex, exId) => {
+      const timed = ex.metric === 'time';
+      let wn = 0, n = 0;
+      const setsHtml = (ex.sets || []).map((st, si) => {
+        const lbl = st.warmup ? `W${++wn}` : `${++n}`;
+        const f = (fld, val, ph) => `<input class="edin" type="number" inputmode="${fld === 'weightKg' ? 'decimal' : 'numeric'}" step="any" min="0" data-pl="set" data-bid="${esc(b.id)}" data-exid="${esc(exId)}" data-si="${si}" data-fld="${fld}" value="${val ?? ''}" placeholder="${ph}">`;
+        return `<div class="plsetrow"><div class="n ${st.warmup ? 'w' : ''}">${lbl}</div>
+          ${timed ? f('durationSec', st.durationSec, 'sec') + '<span class="muted small">sec</span>' : (ex.bodyweight ? '<span class="muted small">BW ×</span>' : f('weightKg', st.weightKg, 'kg') + '<span class="muted small">kg ×</span>') + f('reps', st.reps, 'reps')}
+          <button class="rmbtn" data-pl="rmset" data-bid="${esc(b.id)}" data-exid="${esc(exId)}" data-si="${si}" aria-label="Remove set">✕</button></div>`;
+      }).join('');
+      return `<div class="plsets">${setsHtml}</div>
+        <div class="plmeta"><button type="button" data-pl="addset" data-bid="${esc(b.id)}" data-exid="${esc(exId)}">+ Set</button></div>`;
+    };
+    if (b.type === 'strength') {
+      return `<div class="plcard">
+        <div class="plcard-head">
+          <input class="edin wide" type="text" data-pl="name" data-bid="${esc(b.id)}" data-exid="${esc(b.id)}" value="${esc(b.name)}" aria-label="Exercise name">
+          ${mv}
+          ${plScope === 'base' ? `<button class="rmbtn" data-pl="rmblk" data-bid="${esc(b.id)}" aria-label="Remove exercise">✕</button>` : ''}
+        </div>
+        ${exRows(b, b.id)}
+        <div class="plmeta"><span class="muted small">Rest (sec):</span><input class="edin" type="number" inputmode="numeric" min="0" step="15" data-pl="rest" data-bid="${esc(b.id)}" value="${b.restSec ?? smartRestDefault(b)}"></div>
+      </div>`;
+    }
+    // superset
+    return `<div class="plcard">
+      <div class="plcard-head"><div style="flex:1"><b>${esc(b.name)}</b> <span class="muted small">superset</span></div>${mv}${plScope === 'base' ? `<button class="rmbtn" data-pl="rmblk" data-bid="${esc(b.id)}" aria-label="Remove superset">✕</button>` : ''}</div>
+      ${(b.exercises || []).map((ex) => `<div style="margin-top:8px"><input class="edin wide" type="text" data-pl="name" data-bid="${esc(b.id)}" data-exid="${esc(ex.id)}" value="${esc(ex.name)}">${exRows(ex, ex.id)}</div>`).join('')}
+      <div class="plmeta"><span class="muted small">Rest (sec):</span><input class="edin" type="number" inputmode="numeric" min="0" step="15" data-pl="rest" data-bid="${esc(b.id)}" value="${b.restSec ?? 75}"></div>
+    </div>`;
+  }).join('');
+  return `<div class="plrow"><span class="plbadge ${isCustom ? '' : 'def'}">${isCustom ? 'Custom plan active' : 'Built-in default plan'}</span><span class="muted small">${esc(plDraft.name)}</span></div>
+    <div class="plrow"><select id="plworkout" class="plsel" aria-label="Workout day">${wOpts}</select><select id="plscope" class="plsel" aria-label="Week scope">${sOpts}</select></div>
+    ${cards}
+    ${plScope === 'base' ? '<button class="addbtn" data-pl="addblk">+ Add exercise to workout</button>' : '<p class="muted small">Switch to "Base plan" to add, remove, or reorder exercises.</p>'}
+    <div class="menulist" style="margin-top:12px">
+      <button data-pl="save" class="primary">Save plan changes</button>
+      <button data-pl="reset" class="danger">Reset to built-in default</button>
+    </div>`;
+}
+
+function plIoHtml() {
+  const isCustom = !!PlanStore.load();
+  const prev = plImportPreview ? `<div class="plprev"><b>Ready to import: ${esc(plImportPreview.summary.name)}</b>
+    <div class="small" style="margin-top:4px">Start: ${esc(plImportPreview.summary.blockStart)} · ${plImportPreview.summary.workoutCount} workout days · ${plImportPreview.summary.exerciseCount} exercises${plImportPreview.summary.weeks ? ' · ' + plImportPreview.summary.weeks + ' weeks' : ''}</div>
+    <div class="muted small" style="margin-top:4px">${esc(plImportPreview.summary.workoutNames.join(', '))}</div>
+    <button data-pl="applyimport" class="primary" style="margin-top:10px;width:100%;min-height:46px;border-radius:12px;background:var(--accent);color:var(--accent-ink);font-weight:700">Apply imported plan</button></div>` : '';
+  return `<div class="plcard"><h3>Export current plan</h3>
+      <p class="muted small">Hand this JSON to Fitness or keep a backup. Existing workout logs are never affected.</p>
+      <div class="menulist"><button data-pl="copyjson">Copy plan JSON</button><button data-pl="dljson">Download plan .json</button></div>
+    </div>
+    <div class="plcard"><h3>Import training block JSON</h3>
+      <p class="muted small">Pick a .json file or paste plan JSON below, then preview before applying.</p>
+      <div class="menulist" style="margin-bottom:8px"><button data-pl="pickfile">Choose .json file</button></div>
+      <textarea id="plimportta" class="plta" placeholder='{"name": "New 12-week block", "workouts": [...]}'>${esc(plImportText)}</textarea>
+      <div class="menulist"><button data-pl="preview" class="primary">Validate &amp; preview import</button></div>
+      ${plImportErr ? `<div class="plerr">${esc(plImportErr)}</div>` : ''}${prev}
+    </div>
+    <div class="plcard"><h3>Built-in default</h3>
+      <p class="muted small">${isCustom ? 'You are using a custom/imported plan. Reset restores the original built-in programme without touching logged workouts.' : 'Currently using the built-in default plan.'}</p>
+      <div class="menulist"><button data-pl="reset" class="danger">Reset to built-in default</button></div>
+    </div>`;
+}
+
+function renderPlanEditor() {
+  $('#plantabs').querySelectorAll('button').forEach((b) => b.classList.toggle('sel', b.dataset.tab === plTab));
+  $('#planbody').innerHTML = plTab === 'edit' ? plEditHtml() : plIoHtml();
+}
+
+function plTargetExercise(bid, exid) {
+  const base = plDraft.workouts.find((w) => w.id === plWorkoutId);
+  if (!base) return null;
+  const baseBlk = base.blocks.find((x) => x.id === bid);
+  if (!baseBlk) return null;
+  const baseEx = baseBlk.type === 'superset' ? baseBlk.exercises.find((e) => e.id === exid) : baseBlk;
+  if (!baseEx) return null;
+  if (plScope === 'base') return { blk: baseBlk, ex: baseEx, isPatch: false };
+  const patches = plEnsureWeekPatch(+plScope, plWorkoutId);
+  const key = baseBlk.type === 'superset' ? `${bid}/${exid}` : bid;
+  const eff = plEffectiveWorkout();
+  const effBlk = eff.blocks.find((x) => x.id === bid);
+  const effEx = effBlk.type === 'superset' ? effBlk.exercises.find((e) => e.id === exid) : effBlk;
+  patches[key] = patches[key] || {};
+  if (!patches[key].sets) patches[key].sets = JSON.parse(JSON.stringify(effEx.sets || []));
+  return { blk: patches[key], ex: patches[key], isPatch: true, baseEx };
+}
+// When editing Base, clear conflicting non-light week sets patches for this block so the edit shows up on the current week too.
+function plClearCurrentWeekConflict(bid, exid) {
+  if (plScope !== 'base') return;
+  const curN = weekNumFor(viewDate || new Date());
+  if (!curN) return;
+  const wk = (plDraft.weeks || [])[curN - 1];
+  if (!wk || wk.light || !wk.patch?.[plWorkoutId]?.blocks) return;
+  const pb = wk.patch[plWorkoutId].blocks;
+  for (const k of [bid, `${bid}/${exid}`]) if (pb[k] && pb[k].sets) delete pb[k].sets;
+}
+
+$('#plandlg').addEventListener('change', (e) => {
+  if (e.target.id === 'plworkout') { plWorkoutId = e.target.value; renderPlanEditor(); return; }
+  if (e.target.id === 'plscope') { plScope = e.target.value; renderPlanEditor(); return; }
+});
+$('#plandlg').addEventListener('input', (e) => {
+  if (e.target.id === 'plimportta') { plImportText = e.target.value; return; }
+  const t = e.target.closest('[data-pl]'); if (!t || !plDraft) return;
+  const a = t.dataset.pl;
+  if (a === 'name') {
+    const tgt = plTargetExercise(t.dataset.bid, t.dataset.exid);
+    if (tgt) tgt.ex.name = t.value;
+  } else if (a === 'rest') {
+    const base = plDraft.workouts.find((w) => w.id === plWorkoutId);
+    const b = base?.blocks.find((x) => x.id === t.dataset.bid);
+    const v = edNum(t.value, true);
+    if (plScope === 'base' && b) { if (v == null) delete b.restSec; else b.restSec = v; }
+    else if (plScope !== 'base') { const pb = plEnsureWeekPatch(+plScope, plWorkoutId); (pb[t.dataset.bid] ||= {}).restSec = v; }
+  } else if (a === 'set') {
+    const tgt = plTargetExercise(t.dataset.bid, t.dataset.exid);
+    if (!tgt || !tgt.ex.sets?.[+t.dataset.si]) return;
+    const fld = t.dataset.fld;
+    const v = edNum(t.value, fld !== 'weightKg');
+    if (v == null) delete tgt.ex.sets[+t.dataset.si][fld]; else tgt.ex.sets[+t.dataset.si][fld] = v;
+    plClearCurrentWeekConflict(t.dataset.bid, t.dataset.exid);
+  }
+});
+$('#plandlg').addEventListener('click', async (e) => {
+  const t = e.target.closest('[data-pl]'); if (!t) return;
+  const a = t.dataset.pl;
+  if (a === 'close') { $('#plandlg').close(); return; }
+  if (a === 'tab') { plTab = t.dataset.tab; renderPlanEditor(); $('#planbody').scrollTop = 0; return; }
+  if (a === 'mv' && plScope === 'base') {
+    const w = plDraft.workouts.find((x) => x.id === plWorkoutId);
+    const bi = +t.dataset.bi, j = bi + (+t.dataset.dir);
+    if (w && j >= 0 && j < w.blocks.length && w.blocks[j].type !== 'mobility') {
+      [w.blocks[bi], w.blocks[j]] = [w.blocks[j], w.blocks[bi]];
+      renderPlanEditor();
+    }
+    return;
+  }
+  if (a === 'addset') {
+    const tgt = plTargetExercise(t.dataset.bid, t.dataset.exid); if (!tgt) return;
+    const last = (tgt.ex.sets || []).filter((x) => !x.warmup).pop() || tgt.ex.sets[tgt.ex.sets.length - 1] || { reps: 10 };
+    tgt.ex.sets.push(Object.assign({}, last, { warmup: false }));
+    plClearCurrentWeekConflict(t.dataset.bid, t.dataset.exid);
+    renderPlanEditor(); return;
+  }
+  if (a === 'rmset') {
+    const tgt = plTargetExercise(t.dataset.bid, t.dataset.exid); if (!tgt || tgt.ex.sets.length <= 1) { toast('Keep at least 1 set'); return; }
+    tgt.ex.sets.splice(+t.dataset.si, 1);
+    plClearCurrentWeekConflict(t.dataset.bid, t.dataset.exid);
+    renderPlanEditor(); return;
+  }
+  if (a === 'rmblk' && plScope === 'base') {
+    const w = plDraft.workouts.find((x) => x.id === plWorkoutId);
+    const b = w?.blocks.find((x) => x.id === t.dataset.bid);
+    if (b && confirm(`Remove "${b.name}" from ${w.title}?`)) { w.blocks = w.blocks.filter((x) => x.id !== t.dataset.bid); renderPlanEditor(); }
+    return;
+  }
+  if (a === 'addblk' && plScope === 'base') {
+    const w = plDraft.workouts.find((x) => x.id === plWorkoutId); if (!w) return;
+    const nb = { type: 'strength', id: 'ex-' + uid(), name: 'New Exercise', restSec: 90, sets: [{ weightKg: 20, reps: 10 }, { weightKg: 20, reps: 10 }, { weightKg: 20, reps: 10 }] };
+    const cdIdx = w.blocks.findIndex((x) => isMob(x) && x.phase === 'cooldown');
+    if (cdIdx >= 0) w.blocks.splice(cdIdx, 0, nb); else w.blocks.push(nb);
+    renderPlanEditor(); return;
+  }
+  if (a === 'save') {
+    const v = validatePlan(plDraft);
+    if (!v.ok) { toast(v.error); return; }
+    applyNewPlan(plDraft, true);
+    $('#plandlg').close();
+    toast('Plan saved');
+    return;
+  }
+  if (a === 'reset') {
+    if (!confirm('Reset to the built-in default plan? Your logged workouts and PRs will not be touched.')) return;
+    applyNewPlan(defaultPlan, false);
+    plDraft = JSON.parse(JSON.stringify(plan));
+    plImportPreview = null; plImportErr = '';
+    renderPlanEditor();
+    toast('Restored built-in plan');
+    return;
+  }
+  if (a === 'copyjson') {
+    const ok = await copyText(JSON.stringify(plan, null, 2));
+    toast(ok ? 'Plan JSON copied' : 'Copy failed — use Download instead');
+    return;
+  }
+  if (a === 'dljson') {
+    const text = JSON.stringify(plan, null, 2);
+    const blob = new Blob([text], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const el = document.createElement('a'); el.href = url; el.download = `training-plan-${localDateStr()}.json`;
+    document.body.appendChild(el); el.click(); el.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    toast('Plan downloaded');
+    return;
+  }
+  if (a === 'pickfile') { $('#planfile').value = ''; $('#planfile').click(); return; }
+  if (a === 'preview') {
+    plImportErr = ''; plImportPreview = null;
+    try {
+      const parsed = JSON.parse(plImportText);
+      const res = validatePlan(parsed);
+      if (!res.ok) plImportErr = res.error;
+      else plImportPreview = { plan: parsed, summary: res.summary };
+    } catch (err) { plImportErr = 'Invalid JSON: ' + err.message; }
+    renderPlanEditor(); return;
+  }
+  if (a === 'applyimport' && plImportPreview) {
+    applyNewPlan(plImportPreview.plan, true);
+    plDraft = JSON.parse(JSON.stringify(plan));
+    plWorkoutId = plDraft.workouts[0]?.id;
+    plImportPreview = null; plImportText = ''; plImportErr = '';
+    $('#plandlg').close();
+    toast(`Imported "${plan.name}"`);
+  }
+});
+$('#planfile').addEventListener('change', async (e) => {
+  const f = e.target.files && e.target.files[0]; if (!f) return;
+  try {
+    plImportText = await f.text();
+    plImportErr = ''; plImportPreview = null;
+    const parsed = JSON.parse(plImportText);
+    const res = validatePlan(parsed);
+    if (!res.ok) plImportErr = res.error;
+    else plImportPreview = { plan: parsed, summary: res.summary };
+  } catch (err) { plImportErr = 'Could not read JSON file: ' + err.message; }
+  renderPlanEditor();
+});
+
 // ---------- boot ----------
 // Boot that always ends with something on screen (14 Dec 2026): plan.json is fetched with a ~4 s timeout and falls back to
 // the offline copy; any error is shown instead of leaving "Loading…". Stored logs (localStorage) are never changed here.
@@ -2616,8 +3257,10 @@ render = function () {
 };
 async function boot() {
   try {
-    plan = await loadPlanJson();
-    if (!plan || !Array.isArray(plan.workouts)) throw new Error('plan.json is not a valid plan');
+    defaultPlan = await loadPlanJson();
+    if (!defaultPlan || !Array.isArray(defaultPlan.workouts)) throw new Error('plan.json is not a valid plan');
+    const custom = PlanStore.load();
+    plan = (custom && validatePlan(custom).ok) ? custom : defaultPlan;
   } catch (e) { showBootError(e, 'boot'); return; }
   const today = new Date();
   // Resume an unfinished session from another day only if it is today's; otherwise show today.

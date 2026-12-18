@@ -257,3 +257,53 @@ dialog#sync input { display: block; width: 100%; box-sizing: border-box; margin:
 .finishlist { max-height: 45vh; overflow-y: auto; margin: 6px 0 12px; padding-left: 20px; font-size: 17px; line-height: 1.4; } .finishlist li.low { color: var(--muted); font-size: 15px; }
 .missflash { outline: 3px solid #ffd166; outline-offset: 3px; border-radius: 12px; animation: missp 1s ease 3; }
 @keyframes missp { 50% { outline-color: transparent; } }
+
+/* Progress & editing (tt-v17) */
+.viewnav { display: flex; gap: 6px; margin-top: 8px; }
+.viewnav button { flex: 1; min-height: 38px; border-radius: 10px; background: var(--card); color: var(--muted); font-weight: 700; border: 1px solid var(--line); }
+.viewnav button.sel { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+#progressbody, #editbody { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding-bottom: 12px; }
+#progressbody .hitem, #progressbody .pgsess { display: block; width: 100%; text-align: left; padding: 12px 4px; border-bottom: 1px solid var(--line); }
+.pgcard { background: var(--card2); border-radius: 14px; padding: 12px; margin: 10px 0; }
+.pgcard h3 { margin: 0 0 8px; }
+.pgsearch { width: 100%; min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--text); padding: 0 12px; font-size: 16px; }
+.pgchips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.pgchip { min-height: 38px; padding: 0 12px; border-radius: 20px; background: var(--card); border: 1px solid var(--line); font-size: 14px; font-weight: 600; }
+.pgchip.sel { background: var(--text); color: var(--bg); }
+.pgfb { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 14px; color: var(--muted); }
+.pgfb input { width: 20px; height: 20px; }
+.prs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
+.pr { background: var(--card); border-radius: 12px; padding: 8px; text-align: center; }
+.prv { font-size: 20px; font-weight: 800; }
+.pgchart { width: 100%; height: auto; display: block; }
+.pgchart .grid { stroke: var(--line); stroke-width: 1; }
+.pgchart .ax { fill: var(--muted); font-size: 11px; }
+.pgchart .ln { fill: none; stroke-width: 2.5; }
+.pgchart .c1, .pglegend .c1 { stroke: var(--accent); color: var(--accent); } .pgchart circle.c1 { fill: var(--accent); }
+.pgchart .c2, .pglegend .c2 { stroke: var(--blue); color: var(--blue); } .pgchart circle.c2 { fill: var(--blue); }
+.pglegend { font-size: 13px; display: flex; gap: 14px; margin: 4px 0; }
+.pgweeks { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.pgweeks th, .pgweeks td { text-align: left; padding: 5px 4px; border-bottom: 1px solid var(--line); font-size: 15px; }
+.pgweeks th { color: var(--muted); font-weight: 600; }
+.pgnote { color: #ffd27a; font-size: 14px; }
+.hset.notdone { opacity: .6; }
+.sn { display: inline-block; min-width: 24px; color: var(--muted); font-weight: 700; }
+.pgactions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.pgactions button.primary, .editbar button.primary { background: var(--accent); color: var(--accent-ink); }
+.pgactions button:not(.retrybtn) { min-height: 46px; padding: 0 16px; border-radius: 12px; background: var(--card2); font-weight: 700; }
+.syncpill { font-size: 13px; font-weight: 700; padding: 3px 9px; border-radius: 10px; background: var(--card2); color: var(--muted); }
+.syncpill.ok { color: var(--accent); } .syncpill.err { color: #ff8a80; }
+.retrybtn { min-height: 36px; padding: 0 10px; border-radius: 10px; background: var(--blue); color: #041a33; font-weight: 700; font-size: 14px; }
+.editedtag { font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--blue); color: #041a33; vertical-align: middle; }
+.edrow { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.edrow .n { min-width: 26px; font-weight: 700; text-align: center; }
+.edin { min-width: 0; width: 64px; min-height: 44px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); text-align: center; font-size: 17px; }
+.edin.wide { width: 100%; text-align: left; padding: 0 10px; font-size: 15px; }
+.ednote { margin: 4px 0 0 32px; }
+.edrow .done { width: 44px; height: 44px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); font-size: 20px; }
+.edrow .done.on { background: var(--accent); color: var(--accent-ink); }
+.rmbtn { width: 40px; height: 44px; border-radius: 10px; color: var(--danger); font-size: 18px; }
+.addbtn { margin-top: 10px; min-height: 44px; width: 100%; border-radius: 12px; background: var(--card); border: 1px dashed var(--line); font-weight: 700; color: var(--blue); }
+.editbar { display: flex; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.editbar button { flex: 1; min-height: 52px; border-radius: 12px; background: var(--card2); font-weight: 700; }
+.editbar button.primary { background: var(--accent); color: var(--accent-ink); }

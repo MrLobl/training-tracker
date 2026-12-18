@@ -384,7 +384,7 @@ function mobTickAll(blockId) {
 function summaryHtml(s) {
   const dur = sessionElapsedSec(s);
   const n = Object.values(s.sets).filter((x) => x.doneAt && !x.warmup).length;
-  return `<div class="card summary"><div class="muted">Finished ${esc(s.date)}</div><div class="big-num">${fmtClock(dur)}</div><div class="muted">${n} work sets logged · started ${esc((s.startedAt || '').slice(11, 16))} · ended ${esc((s.endedAt || '').slice(11, 16))}</div></div>`;
+  return `<div class="card summary"><div class="muted">Finished ${esc(s.date)}</div><div class="big-num">${fmtClock(dur)}</div><div class="muted">${n} work sets logged · started ${esc((s.startedAt || '').slice(11, 16))} · ended ${esc((s.endedAt || '').slice(11, 16))}</div></div>` + summaryEditHtml(s);
 }
 
 // Session warm-up (dynamic prep for the day's joints + extra warm-up sets). Lives INSIDE the first exercise's card and uses
@@ -2074,8 +2074,487 @@ document.addEventListener('click', (e) => {
     syncRun(true);
   }
 });
-window.addEventListener('online', () => syncRun(false));
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncRun(false); });
+window.addEventListener('online', () => { syncRun(false); syncEdits(false); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { syncRun(false); syncEdits(false); } });
+
+
+// ---------- Progress & PRs, Past Sessions, editing finished sessions (19 Dec 2026, tt-v17) ----------
+// Read-only views over db.sessions (finished app sessions) and the Fitbod history (tt.fitbod.v1). Editing works on a draft
+// copy; nothing is written until Save, which records session.editedAt and queues a cloud update of that session's own file.
+let pgTab = 'prs';
+let pgExercise = null;
+let pgSession = null;   // app session id shown in Past Sessions detail
+let pgSearch = '';
+let pgFitbod = false;
+
+function pgFinished() { return db.sessions.filter((s) => s && s.endedAt); }
+function pgFindSession(id) { return db.sessions.find((s) => s.id === id) || null; }
+function pgDayName(ds) { const [y, m, d] = ds.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-AU', { weekday: 'short', timeZone: 'UTC' }); }
+function pgDur(s) { const sec = sessionElapsedSec(s); return s.startedAt && s.endedAt ? `${Math.round(sec / 60)} min` : '–'; }
+function pgWorkSets(s) { return Object.values(s.sets || {}).filter((x) => x && x.doneAt && !x.warmup).length; }
+function pgNoteCount(s) {
+  let n = Object.values(s.sets || {}).filter((x) => x && x.userNote).length;
+  for (const r of Object.values(s.blocks || {})) if (r && r.note) n++;
+  return n;
+}
+function pgCondBlocks(s) {
+  const w = s.planSnapshot || {};
+  const out = [];
+  for (const [bid, r] of Object.entries(s.blocks || {})) {
+    if (!r || r.items) continue;
+    const b = (w.blocks || []).find((x) => x.id === bid) || { id: bid, name: bid };
+    if (b.type === 'mobility' || (r.warmupPrep && Object.keys(r).length === 1)) continue;
+    out.push({ bid, b, r });
+  }
+  return out;
+}
+function pgBlockSummary(b, r) {
+  const bits = [];
+  const tot = r.totals || {};
+  if (b.type === 'interval' && r.rounds && typeof r.rounds === 'object') {
+    const ks = Object.keys(r.rounds).sort((a, c) => a - c);
+    bits.push(`${ks.filter((k) => r.rounds[k].doneAt).length} of ${b.rounds || ks.length} rounds`);
+    const cal = ks.map((k) => r.rounds[k].cal).filter((c) => c != null);
+    if (cal.length) bits.push('per round cal ' + cal.join('/'));
+  } else if (b.type === 'emom' && r.minutes) {
+    bits.push(`${Object.values(r.minutes).filter((x) => x && x.doneAt).length} of ${b.minutes || '?'} min`);
+  } else if (b.type === 'amrap') {
+    bits.push(r.rounds != null || r.reps != null ? `${r.rounds || 0} rounds + ${r.reps || 0} reps` : 'no score');
+  } else if (b.type === 'fortime' && r.timeSec != null) bits.push(`time ${fmtClock(r.timeSec)}`);
+  if (r.doneAt) bits.push('done');
+  if (tot.cal != null) bits.push(`total ${tot.cal} cal`);
+  if (tot.distanceM != null) bits.push(`${tot.distanceM} m`);
+  return bits.join(' · ') || 'logged';
+}
+
+// All logged sets of one exercise name, grouped by session, oldest first. Warm-ups are kept for display but flagged.
+function pgLiftSessions(name, includeFitbod) {
+  const out = [];
+  for (const s of pgFinished()) {
+    const sets = Object.entries(s.sets || {}).filter(([, x]) => x && x.exercise === name && (x.doneAt || x.weightKg != null || x.reps != null || x.durationSec != null))
+      .map(([k, x]) => Object.assign({ key: k }, x));
+    if (sets.length) out.push({ source: 'app', id: s.id, date: s.date, t: s.startedAt || s.date, sets: pgSortSets(sets) });
+  }
+  if (includeFitbod) {
+    const names = fitbodNamesFor(name);
+    for (const s of fitbodSessions()) {
+      const sets = s.sets.filter((x) => names.includes(x.exercise));
+      if (sets.length) out.push({ source: 'fitbod', id: s.id, date: s.date, t: s.start || s.date, sets });
+    }
+  }
+  return out.sort((a, b) => String(a.t).localeCompare(String(b.t)));
+}
+function pgIdxOrder(k) { const i = String(k).split('|')[2] || ''; return i.startsWith('L') ? -100 + +i.slice(1) : +i; }
+function pgSortSets(sets) { return sets.slice().sort((a, b) => pgIdxOrder(a.key) - pgIdxOrder(b.key)); }
+
+function pgLiftNames(includeFitbod) {
+  const m = new Map();
+  const add = (name, warm) => { if (!name) return; const e = m.get(name) || { name, work: 0 }; if (!warm) e.work++; m.set(name, e); };
+  for (const s of pgFinished()) for (const x of Object.values(s.sets || {})) if (x) add(x.exercise, x.warmup);
+  if (includeFitbod) for (const s of fitbodSessions()) for (const x of s.sets) add(planNameForFitbod(x.exercise), x.warmup);
+  return [...m.values()].sort((a, b) => b.work - a.work || a.name.localeCompare(b.name));
+}
+const PG_MAIN = ['Deadlift', 'Barbell Bench Press', 'Back Squat', 'Zercher Squat', 'Bent Over Barbell Row', 'Dumbbell Incline Bench Press', 'Behind the Neck Push Press'];
+
+// PR stats for one lift. Warm-ups excluded. e1RM (Epley) only for sets of 12 reps or fewer.
+function pgStats(sessions) {
+  const st = { heaviest: null, e1: null, vol: null, reps: null, time: null, anyWeight: false, n: 0 };
+  for (const ss of sessions) for (const x of ss.sets) {
+    if (x.warmup || (ss.source === 'app' && !x.doneAt)) continue;
+    st.n++;
+    const w = +x.weightKg || 0, r = +x.reps || 0;
+    if (w > 0) {
+      st.anyWeight = true;
+      if (!st.heaviest || w > st.heaviest.w) st.heaviest = { w, r, date: ss.date };
+      if (r && r <= 12) { const e = w * (1 + r / 30); if (!st.e1 || e > st.e1.e) st.e1 = { e, w, r, date: ss.date }; }
+      if (r) { const v = w * r; if (!st.vol || v > st.vol.v) st.vol = { v, w, r, date: ss.date }; }
+    } else if (r && (!st.reps || r > st.reps.r)) st.reps = { r, date: ss.date };
+    if (x.durationSec && (!st.time || x.durationSec > st.time.d)) st.time = { d: x.durationSec, date: ss.date };
+  }
+  return st;
+}
+function pgFmtD(ds) { const [, m, d] = ds.split('-'); return `${+d}/${+m}`; }
+
+function pgChartSvg(sessions) {
+  const pts = [];
+  for (const ss of sessions) {
+    let top = null, e1 = null, reps = null;
+    for (const x of ss.sets) {
+      if (x.warmup || (ss.source === 'app' && !x.doneAt)) continue;
+      const w = +x.weightKg || 0, r = +x.reps || 0;
+      if (w > 0) { if (top == null || w > top) top = w; if (r && r <= 12) { const e = w * (1 + r / 30); if (e1 == null || e > e1) e1 = e; } }
+      else if (r && (reps == null || r > reps)) reps = r;
+      else if (!r && x.durationSec && (reps == null)) reps = null;
+      if (!w && !r && x.durationSec && (top == null)) { /* timed below */ }
+    }
+    let timed = null;
+    for (const x of ss.sets) if (!x.warmup && x.durationSec && (timed == null || x.durationSec > timed)) timed = x.durationSec;
+    pts.push({ date: ss.date, top, e1, reps, timed, src: ss.source });
+  }
+  const weighted = pts.some((p) => p.top != null);
+  const series = weighted ? [{ key: 'top', label: 'Top set (kg)', cls: 'c1' }, { key: 'e1', label: 'Est. 1RM (kg)', cls: 'c2' }]
+    : pts.some((p) => p.reps != null) ? [{ key: 'reps', label: 'Best set (reps)', cls: 'c1' }] : [{ key: 'timed', label: 'Best hold (s)', cls: 'c1' }];
+  const use = pts.filter((p) => series.some((se) => p[se.key] != null));
+  if (!use.length) return '<p class="muted small">No chart yet: no completed work sets for this lift.</p>';
+  const W = 340, H = 190, L = 36, R = 10, T = 12, B = 28;
+  const vals = use.flatMap((p) => series.map((se) => p[se.key]).filter((v) => v != null));
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (hi === lo) { lo -= 1; hi += 1; }
+  const pad = (hi - lo) * 0.12; lo = Math.max(0, lo - pad); hi += pad;
+  const xs = use.map((p) => Date.parse(p.date + 'T12:00:00'));
+  const x0 = Math.min(...xs), x1 = Math.max(...xs);
+  const X = (t) => x1 === x0 ? (L + (W - L - R) / 2) : L + (t - x0) / (x1 - x0) * (W - L - R);
+  const Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+  let g = '';
+  for (let i = 0; i <= 3; i++) { const v = lo + (hi - lo) * i / 3, y = Y(v); g += `<line x1="${L}" x2="${W - R}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" class="grid"/><text x="${L - 4}" y="${(y + 4).toFixed(1)}" text-anchor="end" class="ax">${Math.round(v * 10) / 10}</text>`; }
+  for (const se of series) {
+    const pp = use.map((p, i) => p[se.key] != null ? [X(xs[i]), Y(p[se.key])] : null).filter(Boolean);
+    if (pp.length > 1) g += `<polyline class="ln ${se.cls}" points="${pp.map((q) => q.map((n) => n.toFixed(1)).join(',')).join(' ')}"/>`;
+    g += pp.map((q) => `<circle class="pt ${se.cls}" cx="${q[0].toFixed(1)}" cy="${q[1].toFixed(1)}" r="3.5"/>`).join('');
+  }
+  const lab = (i) => `<text x="${X(xs[i]).toFixed(1)}" y="${H - 8}" text-anchor="${i === 0 ? 'start' : i === use.length - 1 ? 'end' : 'middle'}" class="ax">${pgFmtD(use[i].date)}</text>`;
+  g += lab(0); if (use.length > 2) g += lab(Math.floor((use.length - 1) / 2)); if (use.length > 1) g += lab(use.length - 1);
+  const legend = series.map((se) => `<span class="lg ${se.cls}">● ${se.label}</span>`).join(' ');
+  return `<svg class="pgchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Trend chart">${g}</svg><div class="pglegend">${legend}</div>`;
+}
+
+function pgSetText(x) {
+  const parts = [];
+  if (x.durationSec != null && x.reps == null) parts.push(`${x.durationSec} s`);
+  else { parts.push(x.weightKg ? `${fmtKg(x.weightKg)} kg` : 'BW'); if (x.reps != null) parts.push(`${x.reps}`); }
+  return parts.join(' × ');
+}
+
+function pgWeeksHtml() {
+  const weeks = new Map();
+  const monday = (ds) => { const d = new Date(ds + 'T12:00:00'); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return localDateStr(d); };
+  for (const s of pgFinished()) { const k = monday(s.date); const w = weeks.get(k) || { n: 0, sets: 0 }; w.n++; w.sets += pgWorkSets(s); weeks.set(k, w); }
+  const keys = [...weeks.keys()].sort().reverse().slice(0, 6);
+  if (!keys.length) return '';
+  return `<div class="pgcard"><h3>Recent weeks</h3><table class="pgweeks"><tr><th>Week of</th><th>Sessions</th><th>Work sets</th></tr>
+    ${keys.map((k) => `<tr><td>${esc(fmtDayLabel(k).replace(/,? \d{4}$/, ''))}</td><td>${weeks.get(k).n}</td><td>${weeks.get(k).sets}</td></tr>`).join('')}</table></div>`;
+}
+
+function pgPrsHtml() {
+  const incFb = pgFitbod;
+  const names = pgLiftNames(incFb);
+  if (!names.length) return '<p class="muted">No logged sets yet.</p>';
+  if (!pgExercise || !names.some((n) => n.name === pgExercise)) pgExercise = (PG_MAIN.find((m) => names.some((n) => n.name === m)) || names[0].name);
+  const q = pgSearch.trim().toLowerCase();
+  const shown = q ? names.filter((n) => n.name.toLowerCase().includes(q)) : names;
+  const chips = [...new Set([...PG_MAIN.filter((m) => names.some((n) => n.name === m)), ...names.slice(0, 8).map((n) => n.name)])];
+  const sess = pgLiftSessions(pgExercise, incFb);
+  const st = pgStats(sess);
+  const pr = (label, val, sub) => `<div class="pr"><div class="muted small">${label}</div><div class="prv">${val}</div><div class="muted small">${sub || ''}</div></div>`;
+  let prs = '';
+  if (st.anyWeight) {
+    prs = pr('Heaviest', st.heaviest ? `${fmtKg(st.heaviest.w)} kg` : '–', st.heaviest ? `${st.heaviest.r ? '× ' + st.heaviest.r + ' · ' : ''}${pgFmtD(st.heaviest.date)}` : '')
+      + pr('Best est. 1RM', st.e1 ? `${Math.round(st.e1.e * 10) / 10} kg` : '–', st.e1 ? `${fmtKg(st.e1.w)}×${st.e1.r} · ${pgFmtD(st.e1.date)}` : 'needs ≤ 12 reps')
+      + pr('Best set volume', st.vol ? `${Math.round(st.vol.v)} kg` : '–', st.vol ? `${fmtKg(st.vol.w)}×${st.vol.r} · ${pgFmtD(st.vol.date)}` : '');
+  } else if (st.reps) {
+    prs = pr('Best set', `${st.reps.r} reps`, `bodyweight · ${pgFmtD(st.reps.date)}`);
+  } else if (st.time) {
+    prs = pr('Longest hold', `${st.time.d} s`, pgFmtD(st.time.date));
+  } else prs = '<p class="muted small">No completed work sets yet.</p>';
+  const list = sess.slice().reverse().map((ss) => `<div class="hgroup"><div class="hdate">${esc(fmtDayLabel(ss.date))}${ss.source === 'fitbod' ? ' <span class="muted small">Fitbod</span>' : ''}</div>
+      ${ss.sets.map((x) => `<div class="hset ${x.warmup ? 'wu' : ''}">${esc(pgSetText(x))}${x.warmup ? ' (warm-up)' : ''}${ss.source === 'app' && !x.doneAt ? ' <span class="muted small">not ticked</span>' : ''}${x.userNote ? ` <span class="pgnote">📝 ${esc(x.userNote)}</span>` : ''}${x.note && ss.source === 'fitbod' ? ` <span class="muted small">· ${esc(x.note)}</span>` : ''}</div>`).join('')}</div>`).join('');
+  return `<div class="pgcard">
+      <input id="pgsearch" class="pgsearch" type="search" placeholder="Search exercises" value="${esc(pgSearch)}" autocomplete="off">
+      <div class="pgchips">${(q ? shown.map((n) => n.name) : chips).map((n) => `<button class="pgchip ${n === pgExercise ? 'sel' : ''}" data-pg="lift" data-name="${esc(n)}">${esc(n)}</button>`).join('') || '<span class="muted small">No match</span>'}</div>
+      <label class="pgfb"><input type="checkbox" id="pgfitbod" ${incFb ? 'checked' : ''}> Include Fitbod history</label>
+    </div>
+    <div class="pgcard"><h3>${esc(pgExercise)}</h3><div class="prs">${prs}</div>${pgChartSvg(sess)}<div class="muted small">Warm-up sets are not counted in PRs.</div></div>
+    <div class="pgcard"><h3>Sessions</h3>${list || '<p class="muted small">None</p>'}</div>
+    ${pgWeeksHtml()}`;
+}
+
+function pgSyncBadge(s) {
+  const st = syncEditState(s);
+  if (!st) return '';
+  if (st === 'synced') return '<span class="syncpill ok">Synced</span>';
+  if (st === 'pending') return '<span class="syncpill">Syncing…</span>';
+  return `<span class="syncpill err">Sync failed — saved locally</span> <button class="retrybtn" data-pg="retry" data-id="${esc(s.id)}">Retry sync</button>`;
+}
+
+function pgPastHtml() {
+  if (pgSession) return pgSessionDetailHtml(pgSession);
+  const all = pgFinished().slice().sort((a, b) => String(b.startedAt || b.date).localeCompare(String(a.startedAt || a.date)));
+  if (!all.length) return '<p class="muted">No finished sessions yet.</p>';
+  return `<p class="muted small">${all.length} finished session${all.length > 1 ? 's' : ''} · the older Fitbod history is in ⋯ → History</p>` + all.map((s) => {
+    const cond = pgCondBlocks(s).map((c) => c.b.name).join(', ');
+    const notes = pgNoteCount(s);
+    return `<button class="hitem pgsess" data-pg="session" data-id="${esc(s.id)}"><div><b>${esc(fmtDayLabel(s.date))}</b> <span class="muted small">${esc(pgDayName(s.date))} · ${esc(s.workoutTitle || s.workoutId)}</span> ${s.editedAt ? '<span class="editedtag">edited</span>' : ''}</div>
+      <div class="muted small">${pgDur(s)} · ${pgWorkSets(s)} work sets${cond ? ' · ' + esc(cond) : ''}${notes ? ` · ${notes} note${notes > 1 ? 's' : ''}` : ''}</div>${pgSyncBadge(s) ? `<div class="small">${pgSyncBadge(s)}</div>` : ''}</button>`;
+  }).join('');
+}
+
+function pgSessionBlocks(s) { return ((s.planSnapshot && s.planSnapshot.blocks) || []).slice(); }
+// Sets of one exercise in a session, in plan order (lead warm-ups, then set index). Includes added sets.
+function pgExerciseSets(s, blockId, exId) {
+  return pgSortSets(Object.entries(s.sets || {}).filter(([k, x]) => x && k.split('|')[0] === blockId && k.split('|')[1] === exId).map(([k, x]) => Object.assign({ key: k }, x)));
+}
+function pgSessionDetailHtml(id) {
+  const s = pgFindSession(id);
+  if (!s) return '<button class="back" data-pg="back">‹ Past sessions</button><p class="muted">Session not found.</p>';
+  const blocks = pgSessionBlocks(s);
+  const seen = new Set();
+  let html = `<button class="back" data-pg="back">‹ Past sessions</button>
+    <h3>${esc(fmtDayLabel(s.date))} · ${esc(s.workoutTitle || '')}</h3>
+    <div class="muted small">${pgDur(s)} · ${pgWorkSets(s)} work sets · started ${esc(hhmm(s.startedAt))} · ended ${esc(hhmm(s.endedAt))}${s.editedAt ? ' · edited ' + esc(s.editedAt.slice(0, 16).replace('T', ' ')) : ''}</div>
+    <div class="pgactions"><button class="primary" data-pg="edit" data-id="${esc(s.id)}">✎ Edit session</button>${pgSyncBadge(s)}</div>`;
+  const exSection = (b, ex) => {
+    const sets = pgExerciseSets(s, b.id, ex.id);
+    sets.forEach((x) => seen.add(x.key));
+    if (!sets.length) return '';
+    let wn = 0, n = 0;
+    return `<div class="hgroup"><div class="hname">${esc(ex.name)}</div>${sets.map((x) => {
+      const lead = String(x.key).split('|')[2].startsWith('L');
+      const lab = x.warmup || lead ? `W${++wn}` : `${++n}`;
+      return `<div class="hset ${x.warmup ? 'wu' : ''} ${x.doneAt ? '' : 'notdone'}"><span class="sn">${lab}</span> ${esc(pgSetText(x))}${x.warmup ? ' (warm-up)' : ''}${x.doneAt ? '' : ' · not ticked'}${x.added ? ' · added' : ''}${x.userNote ? `<div class="pgnote">📝 ${esc(x.userNote)}</div>` : ''}</div>`;
+    }).join('')}</div>`;
+  };
+  const ordered = blocks.length ? blocks : [];
+  for (const b of ordered) {
+    if (b.type === 'mobility') {
+      const items = (s.blocks[b.id] || {}).items || {};
+      const nd = Object.values(items).filter((x) => x && x.doneAt).length;
+      html += `<div class="hgroup"><div class="hname">${esc(b.name)}</div><div class="muted small">${nd} of ${(b.items || []).length} moves done</div></div>`;
+      continue;
+    }
+    if (b.type === 'strength' || b.type === 'superset') { for (const ex of blockExercises(b)) html += exSection(b, ex); continue; }
+    const r = s.blocks[b.id];
+    if (!r) { html += `<div class="hgroup"><div class="hname">${esc(b.name)}</div><div class="muted small">not logged</div></div>`; continue; }
+    html += `<div class="hgroup"><div class="hname">${esc(b.name)}</div><div class="hset">${esc(pgBlockSummary(b, r))}</div>${pgCondDetail(b, r)}${r.note ? `<div class="pgnote">📝 ${esc(r.note)}</div>` : ''}</div>`;
+  }
+  // sets that don't belong to a plan block (shouldn't happen, but never hide logged data)
+  const rest = Object.entries(s.sets || {}).filter(([k]) => !seen.has(k));
+  if (rest.length) html += `<div class="hgroup"><div class="hname">Other sets</div>${rest.map(([, x]) => `<div class="hset">${esc(x.exercise || '')} ${esc(pgSetText(x))}</div>`).join('')}</div>`;
+  return html;
+}
+function pgCondDetail(b, r) {
+  let out = '';
+  if (r.rounds && typeof r.rounds === 'object') out += `<div class="muted small">${Object.keys(r.rounds).sort((a, c) => a - c).map((k) => `Rd ${k}${r.rounds[k].cal != null ? ': ' + r.rounds[k].cal + ' cal' : ''}${r.rounds[k].doneAt ? ' ✓' : ''}`).join(' · ')}</div>`;
+  return out;
+}
+
+function renderProgress() {
+  const body = $('#progressbody');
+  $('#progresstabs').classList.toggle('hidden', !!pgSession && pgTab === 'past');
+  $('#progresstabs').querySelectorAll('button').forEach((b) => b.classList.toggle('sel', b.dataset.tab === pgTab));
+  body.innerHTML = pgTab === 'prs' ? pgPrsHtml() : pgPastHtml();
+}
+function openProgress(tab, sessionId) {
+  pgTab = tab || 'prs'; pgSession = sessionId || null; pgSearch = '';
+  renderProgress();
+  const d = $('#progress'); if (!d.open) d.showModal();
+  $('#progressbody').scrollTop = 0;
+}
+function refreshProgressIfOpen() { if ($('#progress').open && !$('#editdlg').open) renderProgress(); }
+
+$('#viewnav').addEventListener('click', (e) => { const b = e.target.closest('[data-view]'); if (b && b.dataset.view === 'progress') openProgress('prs'); });
+$('#progress').addEventListener('click', (e) => {
+  const rb = e.target.closest('[data-pg="retry"]'); if (rb) { e.stopPropagation(); syncEdits(true, rb.dataset.id); return; }
+  const t = e.target.closest('[data-pg]'); if (!t) return;
+  const a = t.dataset.pg;
+  if (a === 'close') $('#progress').close();
+  else if (a === 'tab') { pgTab = t.dataset.tab; pgSession = null; renderProgress(); $('#progressbody').scrollTop = 0; }
+  else if (a === 'lift') { pgExercise = t.dataset.name; renderProgress(); }
+  else if (a === 'session') { pgSession = t.dataset.id; renderProgress(); $('#progressbody').scrollTop = 0; }
+  else if (a === 'back') { pgSession = null; renderProgress(); }
+  else if (a === 'edit') openEditor(t.dataset.id);
+});
+$('#progress').addEventListener('input', (e) => {
+  if (e.target.id === 'pgsearch') { pgSearch = e.target.value; const pos = e.target.selectionStart; renderProgress(); const i = $('#pgsearch'); if (i) { i.focus(); try { i.setSelectionRange(pos, pos); } catch {} } }
+});
+$('#progress').addEventListener('change', (e) => { if (e.target.id === 'pgfitbod') { pgFitbod = e.target.checked; renderProgress(); const c = $('#pgfitbod'); } });
+
+// ---------- edit a finished session ----------
+let edDraft = null, edId = null;
+function openEditor(id) {
+  const s = pgFindSession(id); if (!s || !s.endedAt) return;
+  edId = id; edDraft = JSON.parse(JSON.stringify(s));
+  renderEditor();
+  $('#editdlg').showModal();
+  $('#editbody').scrollTop = 0;
+}
+function edNum(v, int) { if (v === '' || v == null) return null; const n = +v; if (!Number.isFinite(n) || n < 0) return null; return int ? Math.round(n) : Math.round(n * 100) / 100; }
+function edSetRow(x, label) {
+  const k = esc(x.key);
+  const timed = x.durationSec != null && x.reps == null;
+  const f = (field, val, ph, mode) => `<input class="edin" type="number" inputmode="${mode}" step="any" min="0" data-ed="set" data-key="${k}" data-field="${field}" value="${val ?? ''}" placeholder="${ph}" aria-label="${ph}">`;
+  return `<div class="edrow ${x.warmup ? 'wu' : ''}"><div class="n ${x.warmup ? 'w' : ''}">${label}</div>
+    ${timed ? f('durationSec', x.durationSec, 'sec', 'numeric') + '<span class="muted small">sec</span>' : f('weightKg', x.weightKg, 'kg', 'decimal') + '<span class="muted small">kg ×</span>' + f('reps', x.reps, 'reps', 'numeric')}
+    <button class="done ${x.doneAt ? 'on' : ''}" data-ed="tick" data-key="${k}" aria-label="Done">${x.doneAt ? '✓' : ''}</button>
+    <button class="rmbtn" data-ed="remove" data-key="${k}" aria-label="Remove set">✕</button></div>
+    <div class="ednote"><input class="edin wide" type="text" maxlength="500" data-ed="set" data-key="${k}" data-field="userNote" value="${esc(x.userNote || '')}" placeholder="Note (optional)"></div>`;
+}
+function renderEditor() {
+  const s = edDraft; if (!s) return;
+  $('#edittitle').textContent = `Edit · ${fmtDayLabel(s.date)}`;
+  let html = `<p class="muted small">${esc(s.workoutTitle || '')}. Changes are only saved when you tap Save edits. Unticking a set keeps it but marks it not done.</p>`;
+  const seen = new Set();
+  for (const b of pgSessionBlocks(s)) {
+    if (b.type === 'mobility') continue;
+    if (b.type === 'strength' || b.type === 'superset') {
+      for (const ex of blockExercises(b)) {
+        const sets = pgExerciseSets(s, b.id, ex.id); sets.forEach((x) => seen.add(x.key));
+        let wn = 0, n = 0;
+        html += `<div class="hgroup edgrp"><div class="hname">${esc(ex.name)}</div>${sets.map((x) => edSetRow(x, (x.warmup || String(x.key).split('|')[2].startsWith('L')) ? `W${++wn}` : `${++n}`)).join('')}
+          <button class="addbtn" data-ed="add" data-block="${esc(b.id)}" data-ex="${esc(ex.id)}">+ Add missed set</button></div>`;
+      }
+      continue;
+    }
+    html += edCondHtml(b, s.blocks[b.id] || {});
+  }
+  $('#editbody').innerHTML = html;
+}
+function edCondHtml(b, r) {
+  const bid = esc(b.id), tot = r.totals || {};
+  const f = (field, label, val, unit) => `<label class="blkf"><span>${label}</span><input type="number" inputmode="decimal" step="any" min="0" data-ed="blk" data-block="${bid}" data-field="${field}" value="${val ?? ''}" placeholder="–"><small>${unit}</small></label>`;
+  let fields = '';
+  if (b.type === 'amrap') fields = f('rounds', 'Rounds', r.rounds, 'rounds') + f('reps', 'Extra reps', r.reps, 'reps');
+  else if (b.type === 'fortime') fields = `<label class="blkf"><span>Time</span><input type="text" inputmode="numeric" data-ed="time" data-block="${bid}" value="${r.timeSec != null ? fmtClock(r.timeSec) : ''}" placeholder="m:ss"><small>m:ss</small></label>`;
+  else fields = f('cal', 'Total calories', tot.cal, 'cal') + f('distanceM', 'Total distance', tot.distanceM, 'm');
+  let per = '';
+  if (b.type === 'interval') {
+    const rounds = r.rounds && typeof r.rounds === 'object' ? r.rounds : {};
+    const n = Math.max(b.rounds || 0, ...Object.keys(rounds).map((k) => +k || 0));
+    per = Array.from({ length: n }, (_, i) => `<div class="rnd"><div class="lbl">Rd ${i + 1}</div><label class="blkf slim"><input type="number" inputmode="decimal" step="any" min="0" data-ed="rnd" data-block="${bid}" data-rnd="${i + 1}" value="${rounds[i + 1]?.cal ?? ''}" placeholder="cal"><small>cal</small></label></div>`).join('');
+  }
+  return `<div class="hgroup edgrp"><div class="ss-label">Conditioning</div><div class="hname">${esc(b.name)}</div><div class="blkfields">${fields}</div>${per ? `<div class="rounds">${per}</div>` : ''}
+    <input class="edin wide" type="text" maxlength="500" data-ed="bnote" data-block="${bid}" value="${esc(r.note || '')}" placeholder="Block note (optional)"></div>`;
+}
+function edAddSet(blockId, exId) {
+  const s = edDraft;
+  const b = pgSessionBlocks(s).find((x) => x.id === blockId); const ex = b && blockExercises(b).find((x) => x.id === exId); if (!ex) return;
+  const mine = pgExerciseSets(s, blockId, exId);
+  let max = -1; for (const x of mine) { const i = String(x.key).split('|')[2]; if (!i.startsWith('L')) max = Math.max(max, +i); }
+  const idx = Math.max(max, ex.sets.length - 1) + 1;
+  const lastWork = mine.filter((x) => !x.warmup).pop() || mine[mine.length - 1] || {};
+  const planLast = ex.sets.filter((p) => !p.warmup).pop() || {};
+  const key = setKey(blockId, exId, idx);
+  s.sets[key] = { weightKg: lastWork.weightKg ?? planLast.weightKg ?? null, reps: lastWork.reps ?? planLast.reps ?? null, durationSec: lastWork.durationSec ?? planLast.durationSec ?? null,
+    blockId, exerciseId: exId, exercise: ex.name, idx, warmup: false,
+    target: { weightKg: planLast.weightKg ?? null, reps: planLast.reps ?? null, repsMax: planLast.repsMax ?? null, durationSec: planLast.durationSec ?? null },
+    note: '', doneAt: isoLocal(Date.now()), added: true };
+  renderEditor();
+  const el = $(`#editbody [data-ed="set"][data-key="${CSS.escape(key)}"]`); if (el) el.closest('.edrow').scrollIntoView({ block: 'center' });
+}
+$('#editbody').addEventListener('click', (e) => {
+  const t = e.target.closest('[data-ed]'); if (!t || !edDraft) return;
+  const a = t.dataset.ed;
+  if (a === 'tick') { const x = edDraft.sets[t.dataset.key]; if (!x) return; if (x.doneAt) delete x.doneAt; else x.doneAt = isoLocal(Date.now()); renderEditor(); }
+  else if (a === 'remove') {
+    const x = edDraft.sets[t.dataset.key]; if (!x) return;
+    if (confirm(`Remove this ${x.exercise || ''} set (${pgSetText(x)})?`)) { delete edDraft.sets[t.dataset.key]; renderEditor(); }
+  } else if (a === 'add') edAddSet(t.dataset.block, t.dataset.ex);
+});
+$('#editbody').addEventListener('input', (e) => { // draft only; no re-render so the keyboard stays up
+  const t = e.target.closest('[data-ed]'); if (!t || !edDraft) return;
+  const a = t.dataset.ed, r = () => (edDraft.blocks[t.dataset.block] ||= {});
+  if (a === 'set') {
+    const x = edDraft.sets[t.dataset.key]; if (!x) return;
+    if (t.dataset.field === 'userNote') { const v = t.value.trim(); if (v) x.userNote = t.value.trim(); else delete x.userNote; }
+    else x[t.dataset.field] = edNum(t.value, t.dataset.field !== 'weightKg');
+  } else if (a === 'bnote') { const v = t.value.trim(); if (v) r().note = v; else delete r().note; }
+  else if (a === 'rnd') {
+    const rr = r(); const rounds = (rr.rounds && typeof rr.rounds === 'object') ? rr.rounds : (rr.rounds = {});
+    const v = edNum(t.value); const x = (rounds[t.dataset.rnd] ||= {});
+    if (v == null) delete x.cal; else x.cal = v;
+    if (!Object.keys(x).length) delete rounds[t.dataset.rnd];
+  } else if (a === 'time') {
+    const m = t.value.trim().match(/^(\d+):(\d{1,2})$/), sec = m ? +m[1] * 60 + +m[2] : (t.value.trim() === '' ? null : Math.round(+t.value));
+    if (sec == null || !Number.isFinite(sec)) delete r().timeSec; else r().timeSec = sec;
+  } else if (a === 'blk') {
+    const rr = r(), v = edNum(t.value), fld = t.dataset.field;
+    if (fld === 'rounds' || fld === 'reps') { if (v == null) delete rr[fld]; else rr[fld] = v; }
+    else { const tot = (rr.totals ||= {}); if (v == null) delete tot[fld]; else tot[fld] = v; if (!Object.keys(tot).length) delete rr.totals; }
+  }
+});
+$('#editdlg').addEventListener('click', (e) => {
+  const t = e.target.closest('[data-ed]'); if (!t) return;
+  if (t.dataset.ed === 'cancel') { edDraft = null; edId = null; $('#editdlg').close(); return; }
+  if (t.dataset.ed !== 'save' || !edDraft) return;
+  const i = db.sessions.findIndex((s) => s.id === edId); if (i < 0) { $('#editdlg').close(); return; }
+  const before = JSON.stringify(Object.assign({}, db.sessions[i], { editedAt: undefined }));
+  const after = JSON.stringify(Object.assign({}, edDraft, { editedAt: undefined }));
+  if (before !== after) {
+    edDraft.editedAt = isoLocal(Date.now());
+    db.sessions[i] = edDraft; save();
+    queueEditSync(edDraft);
+  }
+  edDraft = null; edId = null; $('#editdlg').close();
+  render(); refreshProgressIfOpen();
+  if (before !== after) toast('Edits saved');
+});
+$('#editdlg').addEventListener('cancel', () => { edDraft = null; edId = null; });
+
+// Edit button on the finished-session summary (right after finishing)
+function summaryEditHtml(s) { return `<div class="pgactions"><button class="big secondary" data-pg="editfinished" data-id="${esc(s.id)}">✎ Edit session</button>${pgSyncBadge(s)}</div>`; }
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-pg="editfinished"]'); if (b) { openEditor(b.dataset.id); return; }
+  const r = e.target.closest('#main [data-pg="retry"]'); if (r) syncEdits(true, r.dataset.id);
+});
+
+// ---------- cloud update of an edited session (only that session's own file) ----------
+// tt.sync.v1 gains optional maps: edits {id: editedAt still to upload}, syncedEdits {id: editedAt uploaded}, editErr {id: message}.
+function queueEditSync(s) {
+  const st = SyncStore.load();
+  if ((st.sent || {})[s.id]) { st.edits = st.edits || {}; st.edits[s.id] = s.editedAt; if (st.editErr) delete st.editErr[s.id]; SyncStore.save(st); syncEdits(false); }
+  else syncRun(false); // not sent yet: the normal create-only sync will send the edited version
+}
+function syncEditState(s) {
+  if (!s.editedAt) return null;
+  const st = SyncStore.load();
+  if (!st.token) return 'failed';
+  if ((st.editErr || {})[s.id]) return 'failed';
+  if ((st.edits || {})[s.id]) return 'pending';
+  if (!(st.sent || {})[s.id]) return syncPending().some((x) => x.id === s.id) ? 'pending' : 'synced';
+  return 'synced';
+}
+let editSyncBusy = false;
+async function syncEdits(manual, onlyId) {
+  const st0 = SyncStore.load();
+  if (!st0.token || editSyncBusy) { if (manual && !st0.token) toast('Cloud sync is not set up'); refreshAll(); return; }
+  editSyncBusy = true;
+  try {
+    const st = SyncStore.load();
+    if (manual && onlyId && !(st.edits || {})[onlyId]) { const s = pgFindSession(onlyId); if (s && s.editedAt && (st.sent || {})[s.id]) { st.edits = st.edits || {}; st.edits[s.id] = s.editedAt; SyncStore.save(st); } }
+    for (const id of Object.keys(SyncStore.load().edits || {})) {
+      if (onlyId && id !== onlyId) continue;
+      const s = pgFindSession(id);
+      const cur = SyncStore.load();
+      if (!s) { delete cur.edits[id]; SyncStore.save(cur); continue; }
+      const repo = cur.repo || SYNC_REPO;
+      const path = syncPath(s); // sessions/<date>_<workout>_<id>.json: this session's own file only
+      const url = `https://api.github.com/repos/${repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}`;
+      const headers = { Authorization: `Bearer ${cur.token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
+      const rows = exportRows().filter((r) => r.session_id === s.id);
+      const day = String(s.workoutTitle || s.workoutId || '').trim();
+      let ok = false, err = '';
+      try {
+        for (let attempt = 0; attempt < 2 && !ok; attempt++) {
+          const g = await fetch(url, { headers, cache: 'no-store' });
+          let sha;
+          if (g.status === 200) sha = (await g.json()).sha;
+          else if (g.status !== 404) { err = `GitHub GET ${g.status}`; if (g.status === 401 || g.status === 403) break; continue; }
+          const body = { message: `Update session ${s.date} ${day} (${s.id})`, content: toB64(JSON.stringify(syncPayload(s, rows))) };
+          if (sha) body.sha = sha; // update the existing file; without sha GitHub only creates a missing file
+          const p = await fetch(url, { method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, headers), body: JSON.stringify(body) });
+          if (p.status === 200 || p.status === 201) ok = true;
+          else { err = `GitHub PUT ${p.status}`; if (p.status !== 409 && p.status !== 422) break; }
+        }
+      } catch { err = 'offline'; }
+      const after = SyncStore.load();
+      after.edits = after.edits || {}; after.editErr = after.editErr || {}; after.syncedEdits = after.syncedEdits || {};
+      if (ok) { after.syncedEdits[id] = s.editedAt; if (after.edits[id] === s.editedAt || !pgFindSession(id)) delete after.edits[id]; delete after.editErr[id]; after.lastOk = isoLocal(Date.now()); }
+      else if (err !== 'offline') after.editErr[id] = err; // stays queued; retried on open / online / every minute, or Retry sync
+      SyncStore.save(after);
+    }
+    if (manual) { const left = Object.keys(SyncStore.load().edits || {}).length; toast(left ? 'Sync failed — saved locally' : 'Synced'); }
+  } finally { editSyncBusy = false; refreshAll(); renderSyncUI(); }
+}
+function refreshAll() { try { render(); } catch {} refreshProgressIfOpen(); }
 
 // ---------- boot ----------
 // Boot that always ends with something on screen (14 Dec 2026): plan.json is fetched with a ~4 s timeout and falls back to
@@ -2146,7 +2625,7 @@ async function boot() {
   viewWorkoutId = scheduledWorkoutId(today);
   try { applyLocalFixes(); restoreRun(); } catch (e) { console.error(e); }
   render();
-  try { renderSyncUI(); syncRun(false); setInterval(() => syncRun(false), 60000); } catch (e) { console.error(e); }
+  try { renderSyncUI(); syncRun(false); syncEdits(false); setInterval(() => { syncRun(false); syncEdits(false); }, 60000); } catch (e) { console.error(e); }
   setInterval(() => { updateClock(); renderTimer(); }, 250);
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     navigator.serviceWorker.register('sw.js').then((r) => r.update()).catch(() => {});

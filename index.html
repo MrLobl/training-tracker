@@ -28,6 +28,7 @@
       <button id="menubtn" class="iconbtn" aria-label="Menu">⋯</button>
     </div>
     <div id="weekbar" class="weekbar"></div>
+    <nav id="viewnav" class="viewnav" aria-label="Workout or progress"><button data-view="workout" class="sel">Workout</button><button data-view="progress">Progress</button></nav>
     <nav id="days" class="days" aria-label="Pick a day"></nav>
     <div id="banner" class="banner hidden"></div>
   </header>
@@ -85,6 +86,16 @@
     <div class="dlg-head"><h2 id="historytitle">History</h2><button data-menu="close-history" class="iconbtn" aria-label="Close">✕</button></div>
     <div id="historytabs" class="tabs"><button data-htab="sessions" class="sel">Sessions</button><button data-htab="exercises">Exercises</button></div>
     <div id="historylist"></div>
+  </dialog>
+  <dialog id="progress" class="big-dialog">
+    <div class="dlg-head"><h2 id="progresstitle">Progress</h2><button data-pg="close" class="iconbtn" aria-label="Close">✕</button></div>
+    <div id="progresstabs" class="tabs"><button data-pg="tab" data-tab="prs" class="sel">PRs &amp; Lift Trends</button><button data-pg="tab" data-tab="past">Past Sessions</button></div>
+    <div id="progressbody"></div>
+  </dialog>
+  <dialog id="editdlg" class="big-dialog">
+    <div class="dlg-head"><h2 id="edittitle">Edit session</h2></div>
+    <div id="editbody"></div>
+    <div class="editbar"><button data-ed="cancel">Cancel</button><button data-ed="save" class="primary">Save edits</button></div>
   </dialog>
   <dialog id="weeks" class="big-dialog">
     <div class="dlg-head"><h2>12-week plan</h2><button data-menu="close-weeks" class="iconbtn" aria-label="Close">✕</button></div>

@@ -386,7 +386,7 @@ function mobTickAll(blockId) {
 function summaryHtml(s) {
   const dur = sessionElapsedSec(s);
   const n = Object.values(s.sets).filter((x) => x.doneAt && !x.warmup).length;
-  return `<div class="card summary"><div class="muted">Finished ${esc(s.date)}</div><div class="big-num">${fmtClock(dur)}</div><div class="muted">${n} work sets logged · started ${esc((s.startedAt || '').slice(11, 16))} · ended ${esc((s.endedAt || '').slice(11, 16))}</div></div>` + summaryEditHtml(s);
+  return `<div class="card summary"><div class="muted">Finished ${esc(s.date)}</div><div class="big-num">${fmtClock(dur)}</div><div class="muted">${n} work sets logged · started ${esc((s.startedAt || '').slice(11, 16))} · ended ${esc((s.endedAt || '').slice(11, 16))}</div>${checkinHtml(s.checkin, 'small')}</div>` + summaryEditHtml(s);
 }
 
 // Session warm-up (dynamic prep for the day's joints + extra warm-up sets). Lives INSIDE the first exercise's card and uses
@@ -1359,18 +1359,81 @@ function missingItems(s, w) {
   mob.forEach((m) => out.push(Object.assign(m, { low: true })));
   return out;
 }
+// Optional 1-tap finish check-in (tt-v19): how it felt, joints, quick note. Stored as session.checkin only when something was entered.
+const CHECKIN_FEEL = ['Easy', 'Solid', 'Hard', 'Cooked'];
+const CHECKIN_JOINTS = ['All good', 'Elbow', 'Shoulder', 'Knee', 'Lower back'];
+function checkinClean(c) {
+  if (!c || typeof c !== 'object') return null;
+  const out = {};
+  if (CHECKIN_FEEL.includes(c.feel)) out.feel = c.feel;
+  const j = Array.isArray(c.joints) ? CHECKIN_JOINTS.filter((x) => c.joints.includes(x)) : [];
+  const joints = j.includes('All good') ? ['All good'] : j;
+  if (joints.length) out.joints = joints;
+  const note = typeof c.note === 'string' ? c.note.trim().slice(0, 200) : '';
+  if (note) out.note = note;
+  return Object.keys(out).length ? out : null;
+}
+function checkinText(c) {
+  c = checkinClean(c); if (!c) return '';
+  const bits = [];
+  if (c.feel) bits.push(`Felt: ${c.feel}`);
+  if (c.joints) bits.push(`Joints: ${c.joints.join(', ')}`);
+  if (c.note) bits.push(`“${c.note}”`);
+  return bits.join(' · ');
+}
+function checkinHtml(c, where) {
+  const t = checkinText(c); if (!t) return '';
+  return `<div class="cicheckin ${where || ''}"><span class="cibadge">✅ Check-in</span> ${esc(t)}</div>`;
+}
+function checkinFormHtml(c, scope) {
+  c = c || {};
+  const joints = Array.isArray(c.joints) ? c.joints : [];
+  return `<div class="cilabel">How it felt <small class="muted">(optional)</small></div>
+    <div class="cichips" role="group" aria-label="How it felt">${CHECKIN_FEEL.map((f) => `<button type="button" class="cichip ${c.feel === f ? 'sel' : ''}" data-ci="${scope}" data-cikind="feel" data-cival="${f}" aria-pressed="${c.feel === f}">${f}</button>`).join('')}</div>
+    <div class="cilabel">Joints</div>
+    <div class="cichips" role="group" aria-label="Joints">${CHECKIN_JOINTS.map((j) => `<button type="button" class="cichip ${joints.includes(j) ? 'sel' : ''}" data-ci="${scope}" data-cikind="joint" data-cival="${j}" aria-pressed="${joints.includes(j)}">${j}</button>`).join('')}</div>
+    <input class="cinote" type="text" maxlength="200" data-cinote="${scope}" value="${esc(c.note || '')}" placeholder="Quick note (optional) — sleep, parking, energy..." aria-label="Quick note (optional)">`;
+}
+// Apply one chip tap to a check-in object (mutates and returns it). Feel: tapping the active chip deselects it.
+// Joints: "All good" clears the specific joints; any specific joint clears "All good".
+function checkinTap(c, kind, val) {
+  c = c || {};
+  if (kind === 'feel') { if (c.feel === val) delete c.feel; else c.feel = val; return c; }
+  let j = Array.isArray(c.joints) ? c.joints.slice() : [];
+  if (val === 'All good') j = j.includes('All good') ? [] : ['All good'];
+  else if (j.includes(val)) j = j.filter((x) => x !== val);
+  else j = [...j.filter((x) => x !== 'All good'), val];
+  j = CHECKIN_JOINTS.filter((x) => j.includes(x));
+  if (j.length) c.joints = j; else delete c.joints;
+  return c;
+}
+
 let finishMissing = [];
+let finishDraft = {}; // check-in being entered in the Finish dialog; reset every time the dialog opens
 function finishSession() {
   const s = currentFor(viewWorkoutId); if (!s) return;
   const miss = missingItems(s, activeWorkout(viewWorkoutId, s));
-  if (!miss.length) { if (confirm('Finish this workout and save it to history?')) doFinish(s); return; }
   finishMissing = miss;
-  $('#finishlist').innerHTML = miss.slice(0, 12).map((m) => `<li class="${m.low ? 'low' : ''}">${esc(m.text)}</li>`).join('') + (miss.length > 12 ? `<li class="low">and ${miss.length - 12} more</li>` : '');
+  finishDraft = {};
+  const allDone = !miss.length;
+  $('#finishtitle').textContent = allDone ? 'Finish workout?' : 'Not everything is ticked';
+  $('#finishintro').textContent = allDone ? 'Finish this workout and save it to history?' : 'Still open in this workout:';
+  $('#finishlist').classList.toggle('hidden', allDone);
+  $('#finishlist').innerHTML = allDone ? '' : miss.slice(0, 12).map((m) => `<li class="${m.low ? 'low' : ''}">${esc(m.text)}</li>`).join('') + (miss.length > 12 ? `<li class="low">and ${miss.length - 12} more</li>` : '');
+  const fin = $('#finishdlg [data-fin="anyway"]');
+  fin.textContent = allDone ? 'Finish' : 'Finish anyway';
+  fin.classList.toggle('danger', !allDone); fin.classList.toggle('primary', allDone);
+  $('#finishdlg [data-fin="back"]').textContent = allDone ? 'Cancel' : 'Go back';
+  $('#finishcheckin').innerHTML = checkinFormHtml(finishDraft, 'finish');
   $('#finishdlg').showModal();
 }
-function doFinish(s) {
+$('#finishdlg').addEventListener('input', (e) => { if (e.target.matches('[data-cinote="finish"]')) finishDraft.note = e.target.value; });
+$('#finishdlg').addEventListener('cancel', () => { finishDraft = {}; });
+function doFinish(s, checkin) {
   startClock(s);
   s.endedAt = isoLocal(Date.now());
+  const ci = checkinClean(checkin);
+  if (ci) s.checkin = ci; else delete s.checkin;
   db.sessions.push(s); db.current = null;
   timer = null; amrapTimer = null;
   save(); keepAwake(false); render(); renderTimer();
@@ -1378,9 +1441,16 @@ function doFinish(s) {
   if (typeof syncRun === 'function') syncRun(false);
 }
 $('#finishdlg').addEventListener('click', (e) => {
+  const chip = e.target.closest('[data-ci="finish"]');
+  if (chip) { finishDraft = checkinTap(finishDraft, chip.dataset.cikind, chip.dataset.cival); $('#finishcheckin').innerHTML = checkinFormHtml(finishDraft, 'finish'); return; }
   const b = e.target.closest('[data-fin]'); if (!b) return;
   $('#finishdlg').close();
-  if (b.dataset.fin === 'anyway') { const s = currentFor(viewWorkoutId); if (s) doFinish(s); return; }
+  if (b.dataset.fin === 'anyway') {
+    const s = currentFor(viewWorkoutId);
+    if (s) { const noteEl = $('#finishcheckin [data-cinote="finish"]'); if (noteEl) finishDraft.note = noteEl.value; doFinish(s, finishDraft); }
+    finishDraft = {}; return;
+  }
+  finishDraft = {};
   const first = finishMissing[0]; if (!first) return;
   const el = first.key ? document.querySelector(`[data-act="toggle"][data-key="${first.key}"]`)?.closest('.set') : document.querySelector(`section[data-block="${first.block}"]`);
   if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('missflash'); setTimeout(() => el.classList.remove('missflash'), 3500); }
@@ -2300,7 +2370,7 @@ function pgPastHtml() {
     const cond = pgCondBlocks(s).map((c) => c.b.name).join(', ');
     const notes = pgNoteCount(s);
     return `<button class="hitem pgsess" data-pg="session" data-id="${esc(s.id)}"><div><b>${esc(fmtDayLabel(s.date))}</b> <span class="muted small">${esc(pgDayName(s.date))} · ${esc(s.workoutTitle || s.workoutId)}</span> ${s.editedAt ? '<span class="editedtag">edited</span>' : ''}</div>
-      <div class="muted small">${pgDur(s)} · ${pgWorkSets(s)} work sets${cond ? ' · ' + esc(cond) : ''}${notes ? ` · ${notes} note${notes > 1 ? 's' : ''}` : ''}</div>${pgSyncBadge(s) ? `<div class="small">${pgSyncBadge(s)}</div>` : ''}</button>`;
+      <div class="muted small">${pgDur(s)} · ${pgWorkSets(s)} work sets${cond ? ' · ' + esc(cond) : ''}${notes ? ` · ${notes} note${notes > 1 ? 's' : ''}` : ''}</div>${checkinHtml(s.checkin, 'small muted')}${pgSyncBadge(s) ? `<div class="small">${pgSyncBadge(s)}</div>` : ''}</button>`;
   }).join('');
 }
 
@@ -2317,6 +2387,7 @@ function pgSessionDetailHtml(id) {
   let html = `<button class="back" data-pg="back">‹ Past sessions</button>
     <h3>${esc(fmtDayLabel(s.date))} · ${esc(s.workoutTitle || '')}</h3>
     <div class="muted small">${pgDur(s)} · ${pgWorkSets(s)} work sets · started ${esc(hhmm(s.startedAt))} · ended ${esc(hhmm(s.endedAt))}${s.editedAt ? ' · edited ' + esc(s.editedAt.slice(0, 16).replace('T', ' ')) : ''}</div>
+    ${checkinHtml(s.checkin, 'small')}
     <div class="pgactions"><button class="primary" data-pg="edit" data-id="${esc(s.id)}">✎ Edit session</button>${pgSyncBadge(s)}</div>`;
   const exSection = (b, ex) => {
     const sets = pgExerciseSets(s, b.id, ex.id);
@@ -2409,6 +2480,7 @@ function renderEditor() {
   const s = edDraft; if (!s) return;
   $('#edittitle').textContent = `Edit · ${fmtDayLabel(s.date)}`;
   let html = `<p class="muted small">${esc(s.workoutTitle || '')}. Changes are only saved when you tap Save edits. Unticking a set keeps it but marks it not done.</p>`;
+  html += `<div class="hgroup edgrp checkin"><div class="hname">Check-in</div>${checkinFormHtml(s.checkin, 'edit')}</div>`;
   const seen = new Set();
   for (const b of pgSessionBlocks(s)) {
     if (b.type === 'mobility') continue;
@@ -2466,7 +2538,21 @@ $('#editbody').addEventListener('click', (e) => {
     if (confirm(`Remove this ${x.exercise || ''} set (${pgSetText(x)})?`)) { delete edDraft.sets[t.dataset.key]; renderEditor(); }
   } else if (a === 'add') edAddSet(t.dataset.block, t.dataset.ex);
 });
+$('#editbody').addEventListener('click', (e) => {
+  const chip = e.target.closest('[data-ci="edit"]'); if (!chip || !edDraft) return;
+  const noteEl = $('#editbody [data-cinote="edit"]'); if (noteEl) edDraft.checkin = Object.assign({}, edDraft.checkin, noteEl.value.trim() ? { note: noteEl.value } : {});
+  if (noteEl && !noteEl.value.trim() && edDraft.checkin) delete edDraft.checkin.note;
+  const c = checkinTap(Object.assign({}, edDraft.checkin || {}), chip.dataset.cikind, chip.dataset.cival);
+  if (Object.keys(c).length) edDraft.checkin = c; else delete edDraft.checkin;
+  const grp = chip.closest('.checkin'); grp.outerHTML = `<div class="hgroup edgrp checkin"><div class="hname">Check-in</div>${checkinFormHtml(edDraft.checkin, 'edit')}</div>`;
+});
 $('#editbody').addEventListener('input', (e) => { // draft only; no re-render so the keyboard stays up
+  if (e.target.matches('[data-cinote="edit"]') && edDraft) {
+    const c = Object.assign({}, edDraft.checkin || {});
+    if (e.target.value.trim()) c.note = e.target.value; else delete c.note;
+    if (Object.keys(c).length) edDraft.checkin = c; else delete edDraft.checkin;
+    return;
+  }
   const t = e.target.closest('[data-ed]'); if (!t || !edDraft) return;
   const a = t.dataset.ed, r = () => (edDraft.blocks[t.dataset.block] ||= {});
   if (a === 'set') {
@@ -2496,6 +2582,7 @@ $('#editdlg').addEventListener('click', (e) => {
   const before = JSON.stringify(Object.assign({}, db.sessions[i], { editedAt: undefined }));
   const after = JSON.stringify(Object.assign({}, edDraft, { editedAt: undefined }));
   if (before !== after) {
+    const ci = checkinClean(edDraft.checkin); if (ci) edDraft.checkin = ci; else delete edDraft.checkin;
     edDraft.editedAt = isoLocal(Date.now());
     db.sessions[i] = edDraft; save();
     queueEditSync(edDraft);

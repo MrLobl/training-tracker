@@ -601,6 +601,7 @@ function updateClock() {
 
 // ---------- timers (rest / EMOM / intervals / AMRAP / steady / stopwatch) ----------
 let timer = null;
+const WARMUP_REST_SEC = 60;
 function startRest(sec, label) {
   if (timer && timer.kind !== 'rest' && !timer.endedAt) return; // don't interrupt a running conditioning timer
   timer = { kind: 'rest', start: Date.now(), dur: sec, label };
@@ -1290,10 +1291,13 @@ function toggleSet(key) {
   }, ex.swappedFrom ? { swappedFrom: ex.swappedFrom } : {}, b.sessionAdded ? { sessionAdded: true } : {});
   startClock(s);
   save(); keepAwake(true);
-  // Rest (v18): per-exercise preset + auto-start toggle; skip warm-up sets, last set before cool-down, and active conditioning runs.
+  // Rest (v18): per-exercise preset + auto-start toggle; skip last set before cool-down and active conditioning runs.
+  // Warm-up sets (v20): auto-start a 60 s rest, unless the exercise's rest is Off (0) or auto-start is off.
   const isWarmup = !!p.warmup || (typeof idx === 'string' && idx.startsWith('L'));
   const rSec = exerciseRestSec(b, ex);
-  if (db.settings.autoRest !== false && rSec > 0 && !isWarmup) {
+  if (db.settings.autoRest !== false && rSec > 0 && isWarmup) {
+    startRest(WARMUP_REST_SEC, `After ${ex.name} warm-up`);
+  } else if (db.settings.autoRest !== false && rSec > 0 && !isWarmup) {
     let go = true;
     if (b.type === 'superset') {
       go = b.exercises.every((x) => idx >= x.sets.length || s.sets[setKey(b.id, x.id, idx)]?.doneAt);

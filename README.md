@@ -6,7 +6,7 @@ Offline-first phone web app (PWA) for Reginald's 12-week training plan. No build
 - `index.html`, `styles.css`, `app.js`: the app.
 - `plan.json`: **the workouts.** Bots update this file to change loads, sets, EMOMs, etc. The app never needs code changes for plan updates.
 - `manifest.webmanifest`, `sw.js`, `icons/`: install to home screen + offline cache (network-first, so plan updates appear when online).
-- `test/`: Playwright headless checks and screenshots.
+- `test/progression.e2e.mjs`: headless Chrome checks for work-set carry-forward and auto-nudge (`node test/progression.e2e.mjs`, needs `puppeteer-core` and Chrome).
 
 ## plan.json structure
 - `weekdays`: which workout id each weekday shows (`sun: null` = rest day).
@@ -48,6 +48,16 @@ Every gym workout in plan.json starts with a `mobility` block (`id: "mob-warmup"
 - UI: a card with a **Start guided flow** button (bottom timer bar runs prep 5 s, then each move, left/right sides, Pause, Skip, Stop; each move is ticked automatically when its timer finishes), a ▶ on every move to time just that one, and a manual tick per move (plus Tick all).
 - Pinned: the warm-up is always first and the cool-down always last; they are not part of Reorder exercises and are never saved in `tt.order.v1`.
 - Storage: `session.blocks["mob-warmup"].items = { "<index>": { doneAt, via: "timer" | "manual" } }`. Nothing is written to `session.sets`, so set prefill/last-time logic is not involved.
+
+## Auto-progression of work-set weights (added 20 Dec 2026)
+On normal build weeks, work sets prefill from the last completed session for that exercise instead of falling back to the Week 1 `plan.json` baseline.
+- If every last work set met or beat its planned weight and reps, the suggested weight goes up by one `weightStep` / grid jump (2.5 kg on barbells, machines and cables; 2 kg on dumbbells, with the smaller below-10 kg steps).
+- If any last work set missed the target reps or weight, the last logged weight is carried forward with no nudge.
+- Light / deload weeks (`week.light`) carry last week's weights onto the reduced set count and do not nudge up.
+- Fixed / prescribed-load blocks (`block.fixed`, e.g. the January deadlift programme) keep the plan / week-patch loads.
+- Warm-up sets, lead warm-ups, and bodyweight-only sets with no weight stay on the plan.
+- Values already entered or ticked in the current session are never overwritten.
+- The exercise card shows the existing `Last: …` summary plus a `+2.5 kg` / `Progressed` or `Carried forward` pill. Cache `tt-v22`.
 - Export rows: one row per ticked move, `kind` = `warmup-mobility` or `cooldown`, `block` = `mob-warmup`/`mob-cooldown`, `set` = move number, `duration_s` = planned seconds (both sides), `logged_at` = tick time, `note` = reps / each side / timed or ticked. The existing `warmup` kind still means the lifting warm-up sets.
 - `estMin` (workout field, or per-week `patch.estMin`): planned door-to-door minutes (about 90), shown above the first card. Parking limit is 1 h 55 for the whole visit.
 

@@ -45,6 +45,9 @@ main { padding: 12px 12px calc(220px + var(--safe-b)); max-width: 640px; margin:
 .card h3 { margin: 0; font-size: 19px; }
 .card .meta { font-size: 14px; color: var(--muted); margin-top: 2px; }
 .card .last { font-size: 13px; color: var(--muted); margin-top: 2px; }
+.card .progline { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.progpill { display: inline-flex; align-items: center; min-height: 22px; padding: 0 8px; border-radius: 999px; background: var(--card2); color: var(--text); border: 1px solid var(--line); font-size: 12px; font-weight: 800; }
+.progpill.up { background: #16351f; color: var(--accent); border-color: #2a6b45; }
 .ss-label { font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--warn); font-weight: 700; margin-bottom: 6px; }
 .ss-ex { padding-top: 10px; margin-top: 10px; border-top: 1px solid var(--line); }
 .ss-ex:first-of-type { border-top: 0; margin-top: 0; padding-top: 4px; }

@@ -365,3 +365,11 @@ dialog#sync input { display: block; width: 100%; box-sizing: border-box; margin:
 .edgrp.checkin { border-top: 0; padding-top: 0; }
 .cicheckin { margin-top: 6px; }
 .cibadge { display: inline-block; }
+
+/* tt-v21: Apple Watch workout cues */
+.watchcue { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 10px 0 6px; padding: 6px 6px 6px 12px; border-radius: 10px; background: #f5c518; color: #111; font-weight: 800; font-size: 14px; line-height: 1.25; }
+.watchcue .watchok { flex: 0 0 auto; min-width: 34px; min-height: 30px; border-radius: 8px; background: rgba(0,0,0,.12); color: #111; font-weight: 800; font-size: 15px; }
+.watchcue.acked { background: var(--card2); color: #9aa7b4; font-weight: 600; }
+.watchcue.acked .watchok { color: var(--text); }
+.watchnudge { position: fixed; left: 50%; top: calc(12px + var(--safe-t)); transform: translateX(-50%); z-index: 60; background: #f5c518; color: #111; font-weight: 800; font-size: 16px; padding: 14px 18px; border-radius: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.5); max-width: 92vw; text-align: center; }
+.watchstop { margin: 10px 0 2px; padding: 10px 12px; border-radius: 10px; background: #f5c518; color: #111; font-weight: 800; text-align: center; }

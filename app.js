@@ -271,6 +271,111 @@ async function keepAwake(on) {
   } catch {}
 }
 
+
+// ---------- Apple Watch workout cues (tt-v21) ----------
+// Phases: mobility warm-up -> Stretching; strength/weights/abs/core/calves -> Traditional Strength Training;
+// conditioning -> matched to the block; cool-down -> Stretching. Banners show the cue at the start of each phase;
+// a short nudge fires when one phase is completed and the next begins. Nudges can be muted with ⋯ → Watch cues.
+const COND_TYPES = new Set(['interval', 'emom', 'amrap', 'fortime', 'steady']);
+function isCond(b) { return !!b && COND_TYPES.has(b.type); }
+function watchPhaseOf(b) {
+  if (isMob(b)) return b.phase === 'cooldown' ? 'cooldown' : 'warmup';
+  return isCond(b) ? 'cond' : 'strength';
+}
+function watchWorkoutFor(b) {
+  if (!b) return 'Traditional Strength Training';
+  if (typeof b.watchWorkout === 'string' && b.watchWorkout.trim()) return b.watchWorkout.trim();
+  const ph = watchPhaseOf(b);
+  if (ph === 'warmup' || ph === 'cooldown') return 'Stretching';
+  if (ph === 'strength') return 'Traditional Strength Training';
+  const name = String(b.name || '');
+  if (/treadmill|\brun(ning)?\b|indoor run/i.test(name)) return 'Indoor Run';
+  if (/sled|emom|amrap|carry|carries|hiit/i.test(name) || ((b.type === 'emom' || b.type === 'amrap') && !/row/i.test(name))) return 'HIIT';
+  if (/row/i.test(name)) return 'Rowing';
+  if (/cycl|bike|spin/i.test(name)) return 'Indoor Cycle';
+  const text = [b.detail || '', ...(Array.isArray(b.moves) ? b.moves : [])].join(' ');
+  if (/row/i.test(text)) return 'Rowing';
+  return 'HIIT';
+}
+function watchCuesOn() { return db.settings.watchCues !== false; }
+// Banner HTML shown before block b when it starts a new phase (in the displayed order).
+function watchBannerHtml(b, prev, sess) {
+  const ph = watchPhaseOf(b);
+  if (prev && watchPhaseOf(prev) === ph) return '';
+  const name = watchWorkoutFor(b);
+  const verb = ph === 'warmup' ? 'Start' : 'Switch to';
+  const extra = ph === 'cooldown' ? ' (cool-down)' : '';
+  const key = ph + ':' + b.id;
+  const acked = !!(sess && sess.watchAck && sess.watchAck[key]);
+  return `<div class="watchcue ${acked ? 'acked' : ''}" data-watchphase="${ph}"><span class="watchtxt">⌚ Apple Watch: ${verb} ${esc(name)}${extra}</span>${sess && sess.startedAt ? `<button type="button" class="watchok" data-watchack="${esc(key)}" aria-label="Watch cue done">✓</button>` : ''}</div>`;
+}
+function strengthBlockDone(b, s) {
+  for (const ex of blockExercises(b)) {
+    for (let idx = 0; idx < ex.sets.length; idx++) {
+      if (ex.sets[idx].warmup) continue;
+      if (!s.sets[setKey(b.id, ex.id, idx)]?.doneAt) return false;
+    }
+  }
+  return true;
+}
+function mobBlockDone(b, s) {
+  const items = s.blocks[b.id]?.items || {};
+  return b.items.every((_, i) => items[i]?.doneAt);
+}
+function watchPhaseState(s, w) {
+  const ob = orderedBlocks(w);
+  const warm = ob.filter((b) => watchPhaseOf(b) === 'warmup');
+  const str = ob.filter((b) => watchPhaseOf(b) === 'strength');
+  const cond = ob.filter((b) => watchPhaseOf(b) === 'cond');
+  return {
+    warmup: warm.length > 0 && warm.every((b) => mobBlockDone(b, s)),
+    strength: str.length > 0 && str.every((b) => strengthBlockDone(b, s)),
+    cond: cond.length > 0 && cond.every((b) => blockStatus(b, s.blocks[b.id]).done),
+    hasStr: str.length > 0, hasCond: cond.length > 0,
+    firstCond: cond[0] || null, hasCool: ob.some((b) => watchPhaseOf(b) === 'cooldown'),
+  };
+}
+let watchNudgeTimer = null;
+function watchNudge(msg, say) {
+  if (!watchCuesOn()) return;
+  const el = $('#watchnudge'); if (!el) return;
+  el.textContent = msg; el.classList.remove('hidden');
+  clearTimeout(watchNudgeTimer); watchNudgeTimer = setTimeout(() => el.classList.add('hidden'), 6000);
+  if (db.settings.sound || db.settings.voice) { unlockAudio(); beep(784, 140); beep(1046, 220, 0.18); }
+  buzz([120, 60, 120]);
+  if (db.settings.voice && say) speak(say);
+}
+// Call after any tick/untick/done action: nudges when a phase has just become complete.
+function watchCheck(s) {
+  try {
+    if (!s || !s.startedAt || s.endedAt) return;
+    const w = activeWorkout(s.workoutId, s); if (!w) return;
+    const now = watchPhaseState(s, w);
+    const prev = s.watchSeen || { warmup: false, strength: false, cond: false };
+    const msgs = [];
+    if (now.warmup && !prev.warmup) {
+      if (now.hasStr && !now.strength) msgs.push('⌚ Switch Apple Watch to Traditional Strength Training');
+      else if (now.hasCond && !now.cond) msgs.push(`⌚ Switch Apple Watch to ${watchWorkoutFor(now.firstCond)}`);
+    }
+    if (now.strength && !prev.strength) {
+      if (now.hasCond && !now.cond) msgs.push(`⌚ Switch Apple Watch to ${watchWorkoutFor(now.firstCond)}`);
+      else if (!now.hasCond && now.hasCool) msgs.push('⌚ Switch Apple Watch to Stretching (cool-down)');
+    }
+    if (now.cond && !prev.cond && now.hasCool) msgs.push('⌚ Switch Apple Watch to Stretching (cool-down)');
+    s.watchSeen = { warmup: now.warmup, strength: now.strength, cond: now.cond };
+    save();
+    if (msgs.length) { const m = msgs[msgs.length - 1]; watchNudge(m, m.replace('⌚ ', '').replace(' (cool-down)', ' for the cool down')); }
+  } catch (e) { console.error(e); }
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-watchack]'); if (!b) return;
+  const s = currentFor(viewWorkoutId); if (!s) return;
+  s.watchAck = s.watchAck || {};
+  const k = b.dataset.watchack;
+  if (s.watchAck[k]) delete s.watchAck[k]; else s.watchAck[k] = true;
+  save(); render();
+});
+
 // ---------- rendering ----------
 function renderDays() {
   const today = new Date();
@@ -316,7 +421,7 @@ function render() {
   }
 
   if (reorderMode) html += `<div class="banner reorder-banner">Reorder mode: use ↑ Up / ↓ Down on each card. <button data-act="reorder-done">Done</button></div>`;
-  for (const b of orderedBlocks(w)) html += renderBlock(b, sess).replace('>', '>' + reorderBar(b.id, w)); // reorder controls sit inside their own card
+  { let prevB = null; for (const b of orderedBlocks(w)) { if (!reorderMode && !finishedToday) html += watchBannerHtml(b, prevB, sess); prevB = b; html += renderBlock(b, sess).replace('>', '>' + reorderBar(b.id, w)); } } // reorder controls sit inside their own card; Watch cue banner at each phase start (tt-v21)
   if (!reorderMode && !finishedToday) html += `<button class="addexbtn" data-act="add-ex">+ Add exercise</button>`;
   if (sess && sess.startedAt && !reorderMode) html += `<button class="finish" data-act="finish">Finish workout</button>`;
   main.innerHTML = html;
@@ -373,14 +478,14 @@ function mobTick(blockId, i) {
   const s = ensureSession(viewWorkoutId); if (!s) return;
   const items = (blockResult(s, blockId).items ||= {});
   if (items[i]?.doneAt) delete items[i]; else items[i] = { doneAt: isoLocal(Date.now()), via: 'manual' };
-  startClock(s); save(); render();
+  startClock(s); save(); watchCheck(s); render();
 }
 function mobTickAll(blockId) {
   const b = findBlock(blockId); if (!isMob(b)) return;
   const s = ensureSession(viewWorkoutId); if (!s) return;
   const items = (blockResult(s, blockId).items ||= {});
   b.items.forEach((_, i) => { if (!items[i]?.doneAt) items[i] = { doneAt: isoLocal(Date.now()), via: 'manual' }; });
-  startClock(s); save(); render();
+  startClock(s); save(); watchCheck(s); render();
 }
 
 function summaryHtml(s) {
@@ -763,6 +868,7 @@ function finishRun(t, now) {
     save();
   }
   RunStore.clear();
+  if (s) watchCheck(s);
   if (t.audioOk === false) cue('end');
   buzz([300, 100, 300, 100, 300]); speak('Done');
   render();
@@ -894,7 +1000,7 @@ function renderTimer() {
         if (fs && !t.skipped[p.item]) { const items = (blockResult(fs, t.blockId).items ||= {}); if (!items[p.item]?.doneAt) { items[p.item] = { doneAt: isoLocal(t.start + ends[i] * 1000), via: 'timer' }; changed = true; } }
       }
     });
-    if (changed) { save(); render(); }
+    if (changed) { save(); watchCheck(fs); render(); }
     const order = [...new Set(t.phases.map((p) => p.item))];
     if (idx === -1) {
       if (!t.endedAt) { t.endedAt = now; cue('end'); }
@@ -1037,7 +1143,7 @@ function amrapTick() {
     const left = b.durationSec - amrapElapsed(t);
     if (t && t.runFrom && left <= 0 && !t.finished) {
       t.finished = true; t.runFrom = null; t.acc = b.durationSec; cue('end');
-      const s = currentFor(viewWorkoutId); if (s) { blockResult(s, b.id).finished = true; save(); }
+      const s = currentFor(viewWorkoutId); if (s) { blockResult(s, b.id).finished = true; save(); watchCheck(s); }
       render(); return;
     }
     el.textContent = t && t.finished ? 'Time!' : fmtClock(Math.max(0, left));
@@ -1210,24 +1316,24 @@ document.addEventListener('click', (e) => {
     } else if (act === 'amrap-extra') {
       r.reps = Math.max(0, (r.reps || 0) + (+btn.dataset.d));
     }
-    save(); render(); renderTimer(); return;
+    save(); watchCheck(s); render(); renderTimer(); return;
   } else if (act === 'timer-start') {
     startRun(findBlock(btn.dataset.block)); return;
   } else if (act === 'blk-done') {
     const s = ensureSession(viewWorkoutId); if (!s) return;
     const r = blockResult(s, btn.dataset.block); r.doneAt = isoLocal(Date.now()); r.via = 'manual';
-    startClock(s); save(); render();
+    startClock(s); save(); watchCheck(s); render();
   } else if (act === 'emom-min') {
     const s = ensureSession(viewWorkoutId); if (!s) return;
     const mins = (blockResult(s, btn.dataset.block).minutes ||= {});
     const m = (mins[btn.dataset.min] ||= {});
     if (m.doneAt) delete m.doneAt; else m.doneAt = isoLocal(Date.now());
-    save(); render();
+    save(); watchCheck(s); render();
   } else if (act === 'rnd-done') {
     const s = ensureSession(viewWorkoutId); if (!s) return;
     const x = ((blockResult(s, btn.dataset.block).rounds ||= {})[btn.dataset.rnd] ||= {});
     if (x.doneAt) delete x.doneAt; else x.doneAt = isoLocal(Date.now());
-    save(); render();
+    save(); watchCheck(s); render();
   } else if (act === 'rnd-adj') {
     const s = ensureSession(viewWorkoutId); if (!s) return;
     const x = ((blockResult(s, btn.dataset.block).rounds ||= {})[btn.dataset.rnd] ||= {});
@@ -1258,7 +1364,7 @@ document.addEventListener('change', (e) => { // optional end-of-block results (n
       if (!Object.keys(tot).length) delete r.totals;
     }
   }
-  startClock(s); save();
+  startClock(s); save(); watchCheck(s);
 });
 document.addEventListener('input', (e) => {
   const inp = e.target.closest('[data-act="score"]'); if (!inp) return;
@@ -1276,13 +1382,13 @@ $('#clock').addEventListener('click', () => {
   const s = ensureSession(viewWorkoutId); if (!s) return;
   startClock(s); save(); keepAwake(true); render();
 });
-$('#menubtn').addEventListener('click', () => { $('#soundstate').textContent = db.settings.sound ? 'on' : 'off'; $('#voicestate').textContent = db.settings.voice ? 'on' : 'off'; $('#autoreststate').textContent = db.settings.autoRest !== false ? 'on' : 'off'; $('#menu').showModal(); });
+$('#menubtn').addEventListener('click', () => { $('#soundstate').textContent = db.settings.sound ? 'on' : 'off'; $('#voicestate').textContent = db.settings.voice ? 'on' : 'off'; $('#autoreststate').textContent = db.settings.autoRest !== false ? 'on' : 'off'; $('#watchstate').textContent = watchCuesOn() ? 'on' : 'off'; $('#menu').showModal(); });
 
 function toggleSet(key) {
   const s = ensureSession(viewWorkoutId); if (!s) return;
   const { b, ex, idx, p } = findSet(key);
   const st = s.sets[key];
-  if (st?.doneAt) { delete st.doneAt; save(); render(); return; }
+  if (st?.doneAt) { delete st.doneAt; save(); watchCheck(s); render(); return; }
   const v = prefill(s, b, ex, idx);
   s.sets[key] = Object.assign({}, v, st || {}, {
     blockId: b.id, exerciseId: ex.id, exercise: ex.name, idx, warmup: !!p.warmup,
@@ -1304,6 +1410,7 @@ function toggleSet(key) {
     }
     if (go && hasLaterWork(b, idx)) startRest(rSec, b.type === 'superset' ? `After ${b.name}` : `After ${ex.name}`);
   }
+  watchCheck(s);
   render();
 }
 function hasLaterWork(b, idx) {
@@ -1506,6 +1613,7 @@ function onMenu(a) {
   else if (a === 'export-csv') exportLog('csv');
   else if (a === 'history') { showHistory(); }
   else if (a === 'plan-editor') { openPlanEditor(); }
+  else if (a === 'watch-cues') { db.settings.watchCues = db.settings.watchCues === false; save(); $('#watchstate').textContent = watchCuesOn() ? 'on' : 'off'; toast('Watch cues ' + (watchCuesOn() ? 'on' : 'off')); }
   else if (a === 'auto-rest') { db.settings.autoRest = db.settings.autoRest === false; save(); $('#autoreststate').textContent = db.settings.autoRest !== false ? 'on' : 'off'; toast('Auto-start rest ' + (db.settings.autoRest !== false ? 'on' : 'off')); }
   else if (a === 'sync') { openSync(); }
   else if (a === 'load-fitbod') { loadPrebuiltFitbod(); }
@@ -2932,7 +3040,8 @@ function applyAddEx() {
     sets: Array.from({ length: numSets }, () => Object.assign({}, oneSet)),
   };
   const blocks = s.planSnapshot.blocks;
-  const cdIdx = blocks.findIndex((x) => isMob(x) && x.phase === 'cooldown');
+  const condIdx = blocks.findIndex((x) => isCond(x));
+  const cdIdx = condIdx >= 0 ? condIdx : blocks.findIndex((x) => isMob(x) && x.phase === 'cooldown');
   if (cdIdx >= 0) blocks.splice(cdIdx, 0, block); else blocks.push(block);
   s.addedBlocks = s.addedBlocks || [];
   s.addedBlocks.push(bid);

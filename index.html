@@ -55,6 +55,7 @@
     <p class="muted small" id="finishintro">Still open in this workout:</p>
     <ul id="finishlist" class="finishlist"></ul>
     <div id="finishcheckin" class="checkin"></div>
+    <div class="watchstop">⌚ Remember to end your Apple Watch workout</div>
     <div class="menulist">
       <button data-fin="back" class="primary">Go back</button>
       <button data-fin="anyway" class="danger">Finish anyway</button>
@@ -78,6 +79,7 @@
       <button data-menu="reset-order">Reset order</button>
       <button data-menu="sound">Sound: <span id="soundstate">on</span></button>
       <button data-menu="voice">Voice cues: <span id="voicestate">off</span></button>
+      <button data-menu="watch-cues">Watch cues: <span id="watchstate">on</span></button>
       <button data-menu="auto-rest">Auto-start rest: <span id="autoreststate">on</span></button>
       <button data-menu="discard" class="danger">Discard current workout</button>
       <button data-menu="close">Close</button>
@@ -205,6 +207,7 @@
   <input type="file" id="fitbodfile" accept=".csv,text/csv" hidden>
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  <div id="watchnudge" class="watchnudge hidden" role="status" aria-live="assertive"></div>
 
   <script src="app.js"></script>
 </body>

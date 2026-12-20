@@ -213,28 +213,109 @@ function blockExercises(block) {
 }
 function setKey(blockId, exId, idx) { return `${blockId}|${exId}|${idx}`; }
 
-// Prefill for a set: current session value > last time same set (same warmup flag) > plan.
+// Prefill for a set: current session value > carried/nudged last work-set weight > plan.
+// Work-set weights on normal and light weeks follow the last completed session (20 Dec 2026).
+// Warm-ups, bodyweight-only sets, and fixed/prescribed-load blocks still use the plan.
 function prefill(sess, block, ex, idx) {
   const lead = typeof idx === 'string' && idx.startsWith('L');
   const key = lead ? leadKey(block, ex, idx.slice(1)) : setKey(block.id, ex.id, idx);
   if (sess && sess.sets[key]) return sess.sets[key];
   const p = (lead ? (block.leadWarmups || [])[+idx.slice(1)] : ex.sets[idx]) || {};
   const v = { weightKg: p.weightKg ?? null, reps: p.reps ?? null, durationSec: p.durationSec ?? null };
-  // Plan targets win (13 Dec 2026). Last logged values are only used for a field the plan leaves empty,
-  // and are shown as a grey "Last: …" hint on the exercise instead.
-  const last = block.fixed || lead ? null : lastLoggedSets(ex.name);
-  if (last) {
-    const same = last.sets.filter((x) => !!x.warmup === !!p.warmup);
-    const warmBefore = ex.sets.slice(0, idx).filter((s) => s.warmup).length;
-    const ordinal = p.warmup ? warmBefore : idx - warmBefore; // position among warmups / among work sets
-    const m = same[ordinal];
-    if (m) {
-      if (p.weightKg == null && m.weightKg != null) v.weightKg = m.weightKg;
-      if (p.reps == null && m.reps != null && ex.metric !== 'time') v.reps = m.reps;
-      if (p.durationSec == null && m.durationSec != null) v.durationSec = m.durationSec;
+  if (!lead && !p.warmup && p.weightKg != null && ex.metric !== 'time' && !ex.bodyweight) {
+    const prog = exerciseProgression(block, ex);
+    if (prog.apply) {
+      const w = prog.weights[workSetOrdinal(ex, idx)];
+      if (w != null) { v.weightKg = w; return v; }
     }
   }
+  fillEmptyFromLast(v, block, ex, idx, p, lead);
   return v;
+}
+function workSetOrdinal(ex, idx) {
+  return (ex.sets || []).slice(0, idx).filter((s) => !s.warmup).length;
+}
+function prescribedLoads(block, ex) {
+  return !!(block && block.fixed) || !!(ex && ex.fixed);
+}
+function viewedWeekIsLight() {
+  const wk = weekInfo(weekNumFor(viewDate || new Date()));
+  return !!(wk && wk.light);
+}
+function lastWorkSetsFor(exerciseName) {
+  const last = lastLoggedSets(exerciseName);
+  if (!last) return null;
+  const work = last.sets.filter((x) => !x.warmup);
+  work.sort((a, b) => {
+    const ai = typeof a.idx === 'number' ? a.idx : 1e9;
+    const bi = typeof b.idx === 'number' ? b.idx : 1e9;
+    return ai - bi || (a.t || 0) - (b.t || 0);
+  });
+  return work.length ? work : null;
+}
+function planWorkSets(ex) { return (ex.sets || []).filter((s) => !s.warmup); }
+function loggedSetHitTarget(logged, planSet) {
+  const tw = logged?.target?.weightKg ?? planSet?.weightKg ?? null;
+  const tr = logged?.target?.reps ?? planSet?.reps ?? null;
+  if (tw != null && !(logged.weightKg != null && logged.weightKg + 1e-9 >= tw)) return false;
+  if (tr != null && !(logged.reps != null && logged.reps >= tr)) return false;
+  return logged.weightKg != null || logged.reps != null;
+}
+function allWorkSetsHitTarget(lastWork, planWork) {
+  if (!lastWork || !lastWork.length) return false;
+  return lastWork.every((s, i) => loggedSetHitTarget(s, planWork[Math.min(i, Math.max(planWork.length - 1, 0))] || null));
+}
+function carriedWorkWeight(lastWork, ordinal) {
+  const src = lastWork[ordinal] || lastWork[lastWork.length - 1];
+  return src && src.weightKg != null ? src.weightKg : null;
+}
+// Carry last session work-set weights; on a normal build week, nudge up one grid step when every last work set hit its target.
+function exerciseProgression(block, ex) {
+  const none = { apply: false, nudged: false, light: false, weights: [], uniformDelta: null };
+  if (!ex || prescribedLoads(block, ex) || ex.metric === 'time' || ex.bodyweight) return none;
+  const planWork = planWorkSets(ex);
+  if (!planWork.some((s) => s.weightKg != null)) return none;
+  const lastWork = lastWorkSetsFor(ex.name);
+  if (!lastWork || !lastWork.some((s) => s.weightKg != null)) return none;
+  const light = viewedWeekIsLight();
+  const hit = allWorkSetsHitTarget(lastWork, planWork);
+  const nudged = !light && hit;
+  const weights = planWork.map((p, ordinal) => {
+    if (p.weightKg == null) return null;
+    const lastW = carriedWorkWeight(lastWork, ordinal);
+    if (lastW == null) return p.weightKg;
+    return nudged ? snapWeight(lastW, 1, weightGrid(ex, lastW)) : lastW;
+  });
+  const deltas = [];
+  weights.forEach((w, i) => {
+    const lastW = carriedWorkWeight(lastWork, i);
+    if (w != null && lastW != null) deltas.push(Math.round((w - lastW) * 100) / 100);
+  });
+  const uniformDelta = deltas.length && deltas.every((d) => d === deltas[0]) ? deltas[0] : null;
+  return { apply: true, nudged, light, hit, weights, uniformDelta, lastWork };
+}
+function fillEmptyFromLast(v, block, ex, idx, p, lead) {
+  // Last logged values fill a field the plan leaves empty (bodyweight / timed / missing plan load).
+  const last = prescribedLoads(block, ex) || lead ? null : lastLoggedSets(ex.name);
+  if (!last) return;
+  const same = last.sets.filter((x) => !!x.warmup === !!p.warmup);
+  const warmBefore = (ex.sets || []).slice(0, typeof idx === 'number' ? idx : 0).filter((s) => s.warmup).length;
+  const ordinal = p.warmup ? warmBefore : (typeof idx === 'number' ? idx - warmBefore : 0);
+  const m = same[ordinal];
+  if (!m) return;
+  if (p.weightKg == null && m.weightKg != null) v.weightKg = m.weightKg;
+  if (p.reps == null && m.reps != null && ex.metric !== 'time') v.reps = m.reps;
+  if (p.durationSec == null && m.durationSec != null) v.durationSec = m.durationSec;
+}
+function progressionHintHtml(block, ex) {
+  const prog = exerciseProgression(block, ex);
+  if (!prog.apply) return '';
+  if (prog.nudged) {
+    const pill = prog.uniformDelta != null && prog.uniformDelta > 0 ? `+${fmtKg(prog.uniformDelta)} kg` : 'Progressed';
+    return `<div class="last progline"><span class="progpill up">${esc(pill)}</span> Progressed from last session</div>`;
+  }
+  const why = prog.light ? 'Light week · last session weights' : 'from last session';
+  return `<div class="last progline"><span class="progpill">Carried forward</span> ${esc(why)}</div>`;
 }
 
 // ---------- audio / haptics ----------
@@ -574,7 +655,7 @@ function exerciseHtml(block, ex, sess) {
   const lastTxt = last ? `Last: ${last.sets.map(fmtSetShort).join(', ')}` : '';
   const lastNotes = last ? last.sets.filter((x) => x.userNote).map((x) => `${x.warmup ? 'warm-up' : 'set'} “${x.userNote}”`) : [];
   return `<div class="exhead"><h3>${esc(ex.name)}${addedTag}</h3><div class="exacts">${swapBtn}${rmBtn}</div></div>${swapBadge}<div class="meta">${ex.sets.filter((s) => !s.warmup).length} work sets${restPill}${ex.note ? ' · ' + esc(ex.note) : ''}${matchAllPill(block, ex, sess, metric)}</div>
-    ${lastTxt ? `<div class="last">${esc(lastTxt)}</div>` : ''}${lastNotes.length ? `<div class="last">Last notes: ${esc(lastNotes.join('; '))}</div>` : ''}<div class="sets">${rows}</div>`;
+    ${lastTxt ? `<div class="last">${esc(lastTxt)}</div>` : ''}${progressionHintHtml(block, ex)}${lastNotes.length ? `<div class="last">Last notes: ${esc(lastNotes.join('; '))}</div>` : ''}<div class="sets">${rows}</div>`;
 }
 function fmtShortDate(ds) { const [y, m, d] = ds.split('-'); return `${+d}/${+m}`; }
 function fmtSetShort(s) {
@@ -2067,7 +2148,7 @@ function appHistorySessions() {
   return allSessions().map((s) => {
     const sets = Object.values(s.sets).filter((x) => x.doneAt).map((x) => ({
       t: Date.parse(x.doneAt), exercise: x.exercise, reps: x.reps ?? null, weightKg: x.weightKg ?? null,
-      durationSec: x.durationSec ?? null, distanceM: null, warmup: !!x.warmup, note: x.note || '', userNote: x.userNote || '', idx: x.idx }));
+      durationSec: x.durationSec ?? null, distanceM: null, warmup: !!x.warmup, note: x.note || '', userNote: x.userNote || '', idx: x.idx, target: x.target || null }));
     sets.sort((a, b) => a.t - b.t);
     return { source: 'app', id: 'app:' + s.id, title: s.workoutTitle, date: s.date, start: s.startedAt, end: s.endedAt, unfinished: !!s.unfinished, sets };
   });
@@ -2088,7 +2169,7 @@ function lastLoggedSets(exerciseName) {
   const cands = [];
   const appS = appHistorySessions().filter((x) => !x.unfinished).reverse();
   for (const sess of appS) {
-    const sets = sess.sets.filter((x) => x.exercise === exerciseName).sort((a, b) => a.idx - b.idx);
+    const sets = sess.sets.filter((x) => x.exercise === exerciseName).sort((a, b) => (typeof a.idx === 'number' ? a.idx : 1e9) - (typeof b.idx === 'number' ? b.idx : 1e9) || (a.t || 0) - (b.t || 0));
     if (sets.length) { cands.push({ date: sess.date, sets, t: Date.parse(sess.start || sess.date) }); break; }
   }
   const names = fitbodNamesFor(exerciseName);

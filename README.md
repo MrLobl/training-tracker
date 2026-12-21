@@ -57,7 +57,7 @@ On normal build weeks, work sets prefill from the last completed session for tha
 - Fixed / prescribed-load blocks (`block.fixed`, e.g. the January deadlift programme) keep the plan / week-patch loads.
 - Warm-up sets, lead warm-ups, and bodyweight-only sets with no weight stay on the plan.
 - Values already entered or ticked in the current session are never overwritten.
-- The exercise card shows the existing `Last: …` summary plus a `+2.5 kg` / `Progressed` or `Carried forward` pill. Cache `tt-v22`.
+- The exercise card shows the existing `Last: …` summary plus a `+2.5 kg` / `Progressed` or `Carried forward` pill. Cache `tt-v22`. Cardio rowing (Monday intervals, Thursday AMRAP/EMOM, Friday threshold intervals and the 2000 m benchmark, now Assault Bike: 100 cal for time; block id `row-2000` kept) replaced with Assault Bike; cache `tt-v23`.
 - Export rows: one row per ticked move, `kind` = `warmup-mobility` or `cooldown`, `block` = `mob-warmup`/`mob-cooldown`, `set` = move number, `duration_s` = planned seconds (both sides), `logged_at` = tick time, `note` = reps / each side / timed or ticked. The existing `warmup` kind still means the lifting warm-up sets.
 - `estMin` (workout field, or per-week `patch.estMin`): planned door-to-door minutes (about 90), shown above the first card. Parking limit is 1 h 55 for the whole visit.
 

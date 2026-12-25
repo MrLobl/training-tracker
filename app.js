@@ -586,7 +586,7 @@ function warmupStrip(b, sess) {
   const r = sess?.blocks[b.id] || {};
   const doneP = r.warmupPrep || {};
   const prep = sw && sw.items.length ? `<div class="wuprep"><div class="wulabel">${esc(sw.title || 'Session warm-up')}</div>
-    ${sw.items.map((it, i) => `<button class="wuitem ${doneP[i] ? 'isdone' : ''}" data-act="wu-prep" data-block="${b.id}" data-i="${i}"><span class="wutick">${doneP[i] ? '✓' : ''}</span><span><b>${esc(it.name)}</b> <span class="muted">${esc(it.detail || '')}</span></span></button>`).join('')}</div>` : '';
+    ${sw.items.map((it, i) => warmupItemHtml(b, it, i, sess, doneP)).join('')}</div>` : '';
   const rows = lead.map((p, n) => {
     const key = leadKey(b, b, n);
     const st = sess?.sets[key];
@@ -1310,7 +1310,7 @@ document.addEventListener('click', (e) => {
   const v = e.target.closest('.step .val[data-edit]');
   if (v) startEdit(v);
 });
-document.addEventListener('focusout', (e) => { if (e.target.classList?.contains('valinput')) commitEdit(e.target); });
+document.addEventListener('focusout', (e) => { if (e.target.classList?.contains('valinput') && !e.target.classList.contains('wuvalinput')) commitEdit(e.target); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.classList?.contains('valinput')) e.target.blur(); });
 
 // ---------- actions ----------
@@ -1362,6 +1362,10 @@ document.addEventListener('click', (e) => {
     const i = btn.dataset.i;
     if (doneP[i]) delete doneP[i]; else doneP[i] = isoLocal(Date.now());
     save(); render();
+  } else if (act === 'wu-adj') {
+    adjustWarmupSet(btn.dataset.block, +btn.dataset.i, +btn.dataset.n, btn.dataset.field, +btn.dataset.d);
+  } else if (act === 'wu-tick') {
+    tickWarmupSet(btn.dataset.block, +btn.dataset.i, +btn.dataset.n);
   } else if (act === 'mob-flow') {
     startMobFlow(btn.dataset.block); return;
   } else if (act === 'mob-item') {
@@ -1778,6 +1782,16 @@ function exportRows() {
         weight_kg: '', reps: '', duration_s: '', distance_m: '', calories: '',
         logged_at: it.doneAt || '', done: !!it.done, note: [it.detail, it.done ? 'ticked' : 'not ticked'].filter(Boolean).join(' · '),
       }));
+      if (Array.isArray(it.sets) && it.sets.length) {
+        rows.pop();
+        for (const st of it.sets) {
+          rows.push(Object.assign({}, base, {
+            block: it.blockId || wu.blockId || '', item: it.name, kind: 'session-warmup', set: st.set,
+            weight_kg: st.weightKg ?? '', reps: st.reps ?? '', duration_s: '', distance_m: '', calories: '',
+            logged_at: st.doneAt || '', done: !!st.done, note: [it.detail, st.done ? 'logged' : 'not logged'].filter(Boolean).join(' · '),
+          }));
+        }
+      }
     }
   }
   return rows;
@@ -2677,8 +2691,14 @@ function openEditor(id) {
   const snap = edDraft.warmupChecklist;
   if (snap && Array.isArray(snap.items)) {
     for (const it of snap.items) {
-      if (!it.done || !it.blockId) continue;
-      const doneP = ((edDraft.blocks[it.blockId] ||= {}).warmupPrep ||= {});
+      if (!it.blockId) continue;
+      const blk = (edDraft.blocks[it.blockId] ||= {});
+      if (Array.isArray(it.sets) && it.sets.length) {
+        const bag = (blk.warmupSets ||= {});
+        if (!bag[it.index] && !bag[String(it.index)]) bag[it.index] = it.sets.map((st) => ({ weightKg: st.weightKg ?? null, reps: st.reps ?? null, doneAt: st.doneAt || null }));
+      }
+      if (!it.done) continue;
+      const doneP = (blk.warmupPrep ||= {});
       if (!doneP[it.index] && !doneP[String(it.index)]) doneP[it.index] = it.doneAt || isoLocal(Date.now());
     }
   }
@@ -2761,6 +2781,12 @@ $('#editbody').addEventListener('click', (e) => {
     if (doneP[i]) delete doneP[i]; else doneP[i] = isoLocal(Date.now());
     snapshotWarmupChecklist(edDraft);
     renderEditor();
+  } else if (a === 'wuset') {
+    const rec = ensureWarmupSet(edDraft, t.dataset.block, +t.dataset.i, +t.dataset.n);
+    if (rec.doneAt) delete rec.doneAt; else rec.doneAt = isoLocal(Date.now());
+    syncWarmupPrepFromSets(edDraft, t.dataset.block, +t.dataset.i);
+    snapshotWarmupChecklist(edDraft);
+    renderEditor();
   }
   else if (a === 'remove') {
     const x = edDraft.sets[t.dataset.key]; if (!x) return;
@@ -2797,6 +2823,10 @@ $('#editbody').addEventListener('input', (e) => { // draft only; no re-render so
   } else if (a === 'time') {
     const m = t.value.trim().match(/^(\d+):(\d{1,2})$/), sec = m ? +m[1] * 60 + +m[2] : (t.value.trim() === '' ? null : Math.round(+t.value));
     if (sec == null || !Number.isFinite(sec)) delete r().timeSec; else r().timeSec = sec;
+  } else if (a === 'wufield') {
+    const rec = ensureWarmupSet(edDraft, t.dataset.block, +t.dataset.i, +t.dataset.n);
+    rec[t.dataset.field] = edNum(t.value, t.dataset.field !== 'weightKg');
+    snapshotWarmupChecklist(edDraft);
   } else if (a === 'blk') {
     const rr = r(), v = edNum(t.value), fld = t.dataset.field;
     if (fld === 'rounds' || fld === 'reps') { if (v == null) delete rr[fld]; else rr[fld] = v; }
@@ -3565,11 +3595,162 @@ $('#planfile').addEventListener('change', async (e) => {
 });
 
 // ---------- session warm-up checklist tracking (tt-v24) ----------
-// Live ticks stay in session.blocks[blockId].warmupPrep = { "<index>": iso }. On finish we snapshot names + completion
-// onto session.warmupChecklist so history, export, and cloud sync do not depend on reconstructing the plan later.
+// Tick-only moves stay in session.blocks[blockId].warmupPrep. Set/rep moves log each set in warmupSets.
+// On finish we snapshot names, sets, completion, and timestamps onto session.warmupChecklist.
 function warmupBlocksOf(w) {
   return ((w && w.blocks) || []).filter((b) => b && b.sessionWarmup && Array.isArray(b.sessionWarmup.items) && b.sessionWarmup.items.length);
 }
+function parseWarmupRx(detail) {
+  const m = String(detail || '').match(/(\d+)\s*[×x]\s*(\d+)/);
+  return m ? { sets: +m[1], reps: +m[2] } : null;
+}
+function warmupSetBag(s, blockId, index) {
+  const bag = s?.blocks?.[blockId]?.warmupSets || {};
+  return bag[index] || bag[String(index)] || null;
+}
+function lastWarmupSets(name) {
+  const sessions = (db.sessions || []).filter((s) => s && s.endedAt).slice().reverse();
+  for (const s of sessions) {
+    const items = s.warmupChecklist && Array.isArray(s.warmupChecklist.items) ? s.warmupChecklist.items : null;
+    const it = items && items.find((x) => x.name === name && Array.isArray(x.sets) && x.sets.some((st) => st.done));
+    if (it) return it.sets.filter((st) => st.done).map((st) => ({ weightKg: st.weightKg ?? null, reps: st.reps ?? null }));
+    const w = s.planSnapshot || workoutById(s.workoutId);
+    for (const b of warmupBlocksOf(w)) {
+      const idx = b.sessionWarmup.items.findIndex((x) => x.name === name);
+      if (idx < 0) continue;
+      const logged = warmupSetBag(s, b.id, idx);
+      if (logged && logged.some((st) => st && st.doneAt)) {
+        return logged.filter((st) => st && st.doneAt).map((st) => ({ weightKg: st.weightKg ?? null, reps: st.reps ?? null }));
+      }
+    }
+  }
+  return null;
+}
+function warmupPrefill(name, setIdx, rx) {
+  const last = lastWarmupSets(name);
+  const src = last && (last[setIdx] || last[last.length - 1]);
+  return { weightKg: src ? (src.weightKg ?? null) : null, reps: src && src.reps != null ? src.reps : (rx ? rx.reps : 10) };
+}
+function warmupSetView(s, blockId, item, index, setIdx, rx) {
+  const logged = warmupSetBag(s, blockId, index);
+  const rec = logged && logged[setIdx];
+  const pre = warmupPrefill(item.name, setIdx, rx);
+  const legacyDone = !logged && !!(s?.blocks?.[blockId]?.warmupPrep?.[index] || s?.blocks?.[blockId]?.warmupPrep?.[String(index)]);
+  return {
+    weightKg: rec && rec.weightKg !== undefined ? rec.weightKg : pre.weightKg,
+    reps: rec && rec.reps != null ? rec.reps : pre.reps,
+    doneAt: rec?.doneAt || (legacyDone ? (s.blocks[blockId].warmupPrep[index] || s.blocks[blockId].warmupPrep[String(index)]) : null),
+  };
+}
+function ensureWarmupSet(s, blockId, index, setIdx) {
+  const w = s.planSnapshot || workoutById(s.workoutId);
+  const b = w && w.blocks.find((x) => x.id === blockId);
+  const item = b && b.sessionWarmup && b.sessionWarmup.items[index];
+  const rx = parseWarmupRx(item && item.detail);
+  const view = warmupSetView(s, blockId, item || { name: '' }, index, setIdx, rx);
+  const bag = ((s.blocks[blockId] ||= {}).warmupSets ||= {});
+  const arr = (bag[index] ||= []);
+  if (!arr[setIdx]) arr[setIdx] = { weightKg: view.weightKg ?? null, reps: view.reps ?? null, doneAt: view.doneAt || null };
+  return arr[setIdx];
+}
+function syncWarmupPrepFromSets(s, blockId, index) {
+  const w = s.planSnapshot || workoutById(s.workoutId);
+  const b = w && w.blocks.find((x) => x.id === blockId);
+  const item = b && b.sessionWarmup && b.sessionWarmup.items[index];
+  const rx = parseWarmupRx(item && item.detail);
+  if (!rx) return;
+  const arr = warmupSetBag(s, blockId, index) || [];
+  const allDone = rx.sets > 0 && Array.from({ length: rx.sets }, (_, n) => arr[n] && arr[n].doneAt).every(Boolean);
+  const doneP = ((s.blocks[blockId] ||= {}).warmupPrep ||= {});
+  if (allDone) doneP[index] = arr[rx.sets - 1].doneAt;
+  else delete doneP[index];
+}
+function wuStepper(blockId, index, setIdx, field, value, unit, step, text) {
+  const shown = text ?? (value == null ? '–' : (field === 'weightKg' ? fmtKg(value) : String(value)));
+  return `<div class="step"><button data-act="wu-adj" data-block="${esc(blockId)}" data-i="${index}" data-n="${setIdx}" data-field="${field}" data-d="${-step}" aria-label="decrease ${unit}">−</button>
+    <div class="val" data-wuedit="${field}" data-block="${esc(blockId)}" data-i="${index}" data-n="${setIdx}" role="button"><b>${esc(shown)}</b><small>${unit}</small></div>
+    <button data-act="wu-adj" data-block="${esc(blockId)}" data-i="${index}" data-n="${setIdx}" data-field="${field}" data-d="${step}" aria-label="increase ${unit}">+</button></div>`;
+}
+function warmupItemHtml(b, it, i, sess, doneP) {
+  const rx = parseWarmupRx(it.detail);
+  if (!rx) {
+    return `<button class="wuitem ${doneP[i] ? 'isdone' : ''}" data-act="wu-prep" data-block="${b.id}" data-i="${i}"><span class="wutick">${doneP[i] ? '✓' : ''}</span><span><b>${esc(it.name)}</b> <span class="muted">${esc(it.detail || '')}</span></span></button>`;
+  }
+  const sets = Array.from({ length: rx.sets }, (_, n) => {
+    const v = warmupSetView(sess, b.id, it, i, n, rx);
+    const isBW = v.weightKg == null;
+    return `<div class="wuset ${v.doneAt ? 'isdone' : ''}"><div class="n">${n + 1}</div>
+      ${wuStepper(b.id, i, n, 'weightKg', v.weightKg, isBW ? '' : 'kg', 0.5, isBW ? 'BW' : fmtKg(v.weightKg))}
+      ${wuStepper(b.id, i, n, 'reps', v.reps, 'reps', 1, v.reps == null ? '–' : String(v.reps))}
+      <button class="done" data-act="wu-tick" data-block="${b.id}" data-i="${i}" data-n="${n}" aria-label="Mark ${esc(it.name)} set ${n + 1} done">${v.doneAt ? '✓' : ''}</button></div>`;
+  }).join('');
+  const doneN = Array.from({ length: rx.sets }, (_, n) => warmupSetView(sess, b.id, it, i, n, rx).doneAt).filter(Boolean).length;
+  return `<div class="wulog ${doneN === rx.sets ? 'isdone' : ''}"><div class="wuloghead"><b>${esc(it.name)}</b> <span class="muted">${esc(it.detail || '')}</span> <span class="muted small">${doneN}/${rx.sets}</span></div>${sets}</div>`;
+}
+function adjustWarmupSet(blockId, index, setIdx, field, d) {
+  const s = ensureSession(viewWorkoutId); if (!s) return;
+  const rec = ensureWarmupSet(s, blockId, index, setIdx);
+  const cur = rec[field] ?? 0;
+  let nv = field === 'weightKg' ? Math.round((cur + d) * 100) / 100 : Math.round(cur + d);
+  if (nv < 0) nv = 0;
+  rec[field] = nv;
+  carryWarmupField(s, blockId, index, setIdx, field, nv);
+  save(); render();
+}
+function carryWarmupField(s, blockId, index, setIdx, field, value) {
+  const w = s.planSnapshot || workoutById(s.workoutId);
+  const b = w && w.blocks.find((x) => x.id === blockId);
+  const rx = parseWarmupRx(b && b.sessionWarmup && b.sessionWarmup.items[index] && b.sessionWarmup.items[index].detail);
+  if (!rx) return;
+  for (let n = setIdx + 1; n < rx.sets; n++) {
+    const later = ensureWarmupSet(s, blockId, index, n);
+    if (!later.doneAt) later[field] = value;
+  }
+}
+function tickWarmupSet(blockId, index, setIdx) {
+  const s = ensureSession(viewWorkoutId); if (!s) return;
+  const rec = ensureWarmupSet(s, blockId, index, setIdx);
+  if (rec.doneAt) delete rec.doneAt; else rec.doneAt = isoLocal(Date.now());
+  syncWarmupPrepFromSets(s, blockId, index);
+  startClock(s); save(); render();
+}
+function startWarmupEdit(valEl) {
+  if (valEl.querySelector('input')) return;
+  const s = currentFor(viewWorkoutId);
+  const w = activeWorkout(viewWorkoutId, s);
+  const b = w && w.blocks.find((x) => x.id === valEl.dataset.block);
+  const item = b && b.sessionWarmup && b.sessionWarmup.items[+valEl.dataset.i];
+  const rec = warmupSetView(s, valEl.dataset.block, item || { name: '' }, +valEl.dataset.i, +valEl.dataset.n, parseWarmupRx(item && item.detail));
+  const field = valEl.dataset.wuedit;
+  const cur = field === 'weightKg' ? rec.weightKg : rec.reps;
+  const inp = document.createElement('input');
+  inp.type = 'text';
+  inp.inputMode = field === 'weightKg' ? 'decimal' : 'numeric';
+  inp.className = 'valinput wuvalinput';
+  inp.value = cur == null ? '' : (field === 'weightKg' ? fmtKg(cur) : String(cur));
+  inp.dataset.block = valEl.dataset.block; inp.dataset.i = valEl.dataset.i; inp.dataset.n = valEl.dataset.n; inp.dataset.field = field;
+  valEl.querySelector('b').style.display = 'none';
+  valEl.appendChild(inp);
+  inp.focus(); inp.select();
+}
+function commitWarmupEdit(inp) {
+  if (inp.dataset.done) return;
+  inp.dataset.done = '1';
+  const v = parseTyped(inp.value);
+  if (v == null) { render(); return; }
+  const s = ensureSession(viewWorkoutId); if (!s) return;
+  const rec = ensureWarmupSet(s, inp.dataset.block, +inp.dataset.i, +inp.dataset.n);
+  rec[inp.dataset.field] = v;
+  carryWarmupField(s, inp.dataset.block, +inp.dataset.i, +inp.dataset.n, inp.dataset.field, v);
+  save(); render();
+}
+document.addEventListener('click', (e) => {
+  const v = e.target.closest('.step .val[data-wuedit]');
+  if (v) startWarmupEdit(v);
+});
+document.addEventListener('focusout', (e) => { if (e.target.classList?.contains('wuvalinput')) commitWarmupEdit(e.target); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.classList?.contains('wuvalinput')) e.target.blur(); });
+
 function liveWarmupChecklist(s) {
   if (!s) return null;
   const w = s.planSnapshot || (s.workoutId ? workoutById(s.workoutId) : null);
@@ -3579,8 +3760,19 @@ function liveWarmupChecklist(s) {
   for (const b of blocks) {
     const doneP = (s.blocks && s.blocks[b.id] && s.blocks[b.id].warmupPrep) || {};
     b.sessionWarmup.items.forEach((it, i) => {
-      const doneAt = doneP[i] || doneP[String(i)] || null;
-      items.push({ name: it.name, detail: it.detail || '', blockId: b.id, index: i, done: !!doneAt, doneAt: doneAt || null });
+      const rx = parseWarmupRx(it.detail);
+      const tickAt = doneP[i] || doneP[String(i)] || null;
+      if (!rx) {
+        items.push({ name: it.name, detail: it.detail || '', blockId: b.id, index: i, done: !!tickAt, doneAt: tickAt || null });
+        return;
+      }
+      const sets = Array.from({ length: rx.sets }, (_, n) => {
+        const v = warmupSetView(s, b.id, it, i, n, rx);
+        return { set: n + 1, weightKg: v.weightKg ?? null, reps: v.reps ?? null, done: !!v.doneAt, doneAt: v.doneAt || null };
+      });
+      const doneSets = sets.filter((x) => x.done);
+      const done = doneSets.length === sets.length && sets.length > 0;
+      items.push({ name: it.name, detail: it.detail || '', blockId: b.id, index: i, sets, done, doneAt: done ? (doneSets[doneSets.length - 1].doneAt || tickAt) : null });
     });
   }
   return { title: blocks[0].sessionWarmup.title || 'Session warm-up', blockId: blocks[0].id, items, done: items.filter((x) => x.done).length, total: items.length };
@@ -3600,6 +3792,10 @@ function warmupSummaryText(s) {
   const c = collectWarmupChecklist(s);
   return c ? `warm-up ${c.done}/${c.total}` : '';
 }
+function fmtWarmupSet(st) {
+  const w = st.weightKg == null ? 'BW' : `${fmtKg(st.weightKg)} kg`;
+  return `${w} × ${st.reps ?? '–'}`;
+}
 function warmupChecklistHtml(s, opts) {
   const c = collectWarmupChecklist(s);
   if (!c) return '';
@@ -3607,11 +3803,22 @@ function warmupChecklistHtml(s, opts) {
   const rows = c.items.map((it) => {
     const tick = it.done ? '✓' : '–';
     const when = it.doneAt ? ` · ${hhmm(it.doneAt)}` : '';
-    if (edit) {
+    const setLines = Array.isArray(it.sets) ? it.sets.map((st) => {
+      if (edit) {
+        return `<div class="edwu"><button class="done ${st.done ? 'on' : ''}" data-ed="wuset" data-block="${esc(it.blockId)}" data-i="${it.index}" data-n="${st.set - 1}" aria-label="Toggle ${esc(it.name)} set ${st.set}">${st.done ? '✓' : ''}</button>
+          <div class="wusetedit"><span class="muted small">Set ${st.set}</span>
+            <input class="edin" type="number" inputmode="decimal" step="any" min="0" data-ed="wufield" data-block="${esc(it.blockId)}" data-i="${it.index}" data-n="${st.set - 1}" data-field="weightKg" value="${st.weightKg ?? ''}" placeholder="kg">
+            <span class="muted small">kg ×</span>
+            <input class="edin" type="number" inputmode="numeric" min="0" data-ed="wufield" data-block="${esc(it.blockId)}" data-i="${it.index}" data-n="${st.set - 1}" data-field="reps" value="${st.reps ?? ''}" placeholder="reps"></div></div>`;
+      }
+      return `<div class="wuitemhist ${st.done ? '' : 'miss'}">${st.done ? '✓' : '–'} Set ${st.set}: ${esc(fmtWarmupSet(st))}${st.doneAt ? ` <span class="muted small">${hhmm(st.doneAt)}</span>` : ''}</div>`;
+    }).join('') : '';
+    if (edit && !it.sets) {
       return `<div class="edwu"><button class="done ${it.done ? 'on' : ''}" data-ed="wu" data-block="${esc(it.blockId)}" data-i="${it.index}" aria-label="Toggle ${esc(it.name)}">${it.done ? '✓' : ''}</button>
         <div><b>${esc(it.name)}</b> <span class="muted small">${esc(it.detail || '')}${when}</span></div></div>`;
     }
-    return `<div class="wuitemhist ${it.done ? '' : 'miss'}">${tick} ${esc(it.name)}${it.detail ? ` <span class="muted small">${esc(it.detail)}</span>` : ''}<span class="muted small">${when}</span></div>`;
+    if (edit && it.sets) return `<div class="edwuhead"><b>${esc(it.name)}</b> <span class="muted small">${esc(it.detail || '')}</span></div>${setLines}`;
+    return `<div class="wuitemhist ${it.done ? '' : 'miss'}">${tick} ${esc(it.name)}${it.detail ? ` <span class="muted small">${esc(it.detail)}</span>` : ''}<span class="muted small">${when}</span>${setLines}</div>`;
   }).join('');
   return `<div class="hgroup"><div class="hname">${esc(c.title || 'Session warm-up')}</div><div class="muted small">${c.done} of ${c.total} ticked</div>${rows}</div>`;
 }
@@ -3627,8 +3834,13 @@ function pgWarmupsHtml() {
   const full = recent.filter((x) => x.c.done === x.c.total).length;
   const byItem = new Map();
   for (const x of rows) for (const it of x.c.items) {
-    const e = byItem.get(it.name) || { name: it.name, n: 0, done: 0 };
+    const e = byItem.get(it.name) || { name: it.name, n: 0, done: 0, last: null, logs: [] };
     e.n++; if (it.done) e.done++;
+    if (Array.isArray(it.sets) && it.sets.some((st) => st.done)) {
+      const logged = it.sets.filter((st) => st.done);
+      e.last = logged.map((st) => fmtWarmupSet(st)).join(', ');
+      e.logs.push({ date: x.s.date, text: e.last });
+    }
     byItem.set(it.name, e);
   }
   const items = [...byItem.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
@@ -3636,7 +3848,7 @@ function pgWarmupsHtml() {
       <div class="muted small">Last ${recent.length} session${recent.length > 1 ? 's' : ''}: ${done}/${tot} items · ${full} fully ticked</div>
       <div class="wubar" aria-hidden="true"><i style="width:${pct}%"></i></div>
       <div class="muted small">${pct}% completed</div></div>
-    <div class="pgcard"><h3>By move</h3><div class="wuhist">${items.map((e) => `<div class="wurow"><span>${esc(e.name)}</span><b>${e.done}/${e.n}</b></div>`).join('')}</div></div>
+    <div class="pgcard"><h3>By move</h3><div class="wuhist">${items.map((e) => `<div class="wurow"><span>${esc(e.name)}${e.last ? `<div class="muted small">Last: ${esc(e.last)}</div>` : ''}${e.logs.slice(1, 3).map((l) => `<div class="muted small">${esc(fmtDayLabel(l.date))} · ${esc(l.text)}</div>`).join('')}</span><b>${e.done}/${e.n}</b></div>`).join('')}</div></div>
     <div class="pgcard"><h3>Recent sessions</h3>${recent.map((x) => `<button class="hitem" data-pg="session" data-id="${esc(x.s.id)}"><div><b>${esc(fmtDayLabel(x.s.date))}</b> <span class="muted small">${esc(x.s.workoutTitle || '')}</span></div>
       <div class="muted small">${x.c.done} of ${x.c.total} · ${esc(x.c.title || 'Session warm-up')}</div></button>`).join('')}</div>`;
 }

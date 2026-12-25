@@ -62,9 +62,10 @@ On normal build weeks, work sets prefill from the last completed session for tha
 - The exercise card shows the existing `Last: …` summary plus a `+2.5 kg` / `Progressed` or `Carried forward` pill. Cache `tt-v22`. Cardio rowing (Monday intervals, Thursday AMRAP/EMOM, Friday threshold intervals and the 2000 m benchmark, now Assault Bike: 100 cal for time; block id `row-2000` kept) replaced with Assault Bike; cache `tt-v23`.
 
 ## Session warm-up tracking and MoveKit catalog (tt-v24)
-Session warm-up checklist ticks still live in `session.blocks[blockId].warmupPrep` while the workout is open. Finishing snapshots names, details, completion, and tick times onto `session.warmupChecklist`.
-- History, Past sessions, and Progress → Warm-ups show the checklist and consistency over time.
-- Export / copy / cloud sync include `kind: "session-warmup"` rows and the snapshot on the session record, including older finished sessions that only have `warmupPrep`.
+Session warm-up checklist ticks still live in `session.blocks[blockId].warmupPrep` while the workout is open. Moves prescribed as sets/reps (`2 × 10`) log each set in `session.blocks[blockId].warmupSets` with weight, reps, and tick time. Timed stretches stay a 1-tap tick. Finishing snapshots names, details, sets, completion, and timestamps onto `session.warmupChecklist`.
+- Set rows prefill weight and reps from the last time that warm-up move was logged; first use falls back to the prescribed reps and bodyweight/blank weight.
+- History, Past sessions, and Progress → Warm-ups show the checklist, set loads, and consistency over time.
+- Export / copy / cloud sync include `kind: "session-warmup"` rows (one per logged set when the move has sets) and the snapshot on the session record, including older finished sessions that only have `warmupPrep`.
 - Swap, Add exercise, and Plan editor search the bundled MoveKit catalog by name, alias, muscle, and equipment. Swap chips are ranked by movement pattern, primary muscles, and equipment.
 - Attribution: Exercise data by [MoveKit](https://movekit.com), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Cache `tt-v24`.
 - Export rows: one row per ticked move, `kind` = `warmup-mobility` or `cooldown`, `block` = `mob-warmup`/`mob-cooldown`, `set` = move number, `duration_s` = planned seconds (both sides), `logged_at` = tick time, `note` = reps / each side / timed or ticked. The existing `warmup` kind still means the lifting warm-up sets.

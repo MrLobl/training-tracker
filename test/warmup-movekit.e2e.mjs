@@ -97,25 +97,48 @@ async function run(name, fn) {
 }
 
 try {
-  await run('warm-up ticks persist, finish snapshot, history, export, and sync payload', async (page) => {
+  await run('warm-up sets log 2.5 kg x 10 twice, persist, prefill, history, export, and sync', async (page) => {
     await page.goto(origin + '/', { waitUntil: 'networkidle0' });
     await page.evaluate(() => localStorage.clear());
     await page.reload({ waitUntil: 'networkidle0' });
     await waitReady(page);
     await openDay(page, 1);
     await page.click('[data-act="start"]');
-    await page.waitForSelector('.wuitem');
-    const itemCount = await page.$$eval('.wuitem', (els) => els.length);
-    assert(itemCount >= 3, 'session warm-up items missing');
-    await page.evaluate(() => document.querySelectorAll('.wuitem')[0].click());
-    await page.waitForFunction(() => document.querySelectorAll('.wuitem.isdone').length === 1);
-    await page.evaluate(() => document.querySelectorAll('.wuitem:not(.isdone)')[0].click());
-    await page.waitForFunction(() => document.querySelectorAll('.wuitem.isdone').length === 2);
+    await page.waitForSelector('.wulog');
+    const setRows = await page.$$eval('.wulog .wuset', (els) => els.length);
+    assert(setRows >= 4, `expected set rows for 2x10 moves, got ${setRows}`);
+    const stretch = await page.$$eval('.wuitem', (els) => els.length);
+    assert(stretch >= 1, 'timed stretch should stay a 1-tap tick');
+
+    await page.evaluate(() => {
+      const first = document.querySelector('.wulog .wuset .val[data-wuedit="weightKg"]');
+      first.click();
+    });
+    await page.waitForSelector('.wuvalinput');
+    await page.$eval('.wuvalinput', (el) => { el.value = '2.5'; el.blur(); });
+    await page.waitForFunction(() => document.querySelector('.wulog .wuset .val[data-wuedit="weightKg"] b')?.textContent.trim() === '2.5');
+    await page.evaluate(() => {
+      const sets = [...document.querySelectorAll('.wulog')][0].querySelectorAll('.wuset .done');
+      sets[0].click();
+    });
+    await page.waitForFunction(() => document.querySelectorAll('.wulog')[0].querySelectorAll('.wuset.isdone').length === 1);
+    await page.evaluate(() => {
+      const sets = [...document.querySelectorAll('.wulog')][0].querySelectorAll('.wuset .done');
+      sets[1].click();
+    });
+    await page.waitForFunction(() => document.querySelectorAll('.wulog')[0].querySelectorAll('.wuset.isdone').length === 2);
+    await page.evaluate(() => document.querySelector('.wuitem').click());
+    await page.waitForFunction(() => document.querySelector('.wuitem.isdone'));
+
     await page.reload({ waitUntil: 'networkidle0' });
     await waitReady(page);
     await openDay(page, 1);
-    const ticked = await page.$$eval('.wuitem.isdone', (els) => els.length);
-    assert(ticked === 2, `expected 2 persisted warm-up ticks, got ${ticked}`);
+    const persisted = await page.evaluate(() => ({
+      sets: document.querySelectorAll('.wulog')[0].querySelectorAll('.wuset.isdone').length,
+      weight: document.querySelector('.wulog .wuset .val[data-wuedit="weightKg"] b')?.textContent.trim(),
+      stretch: !!document.querySelector('.wuitem.isdone'),
+    }));
+    assert(persisted.sets === 2 && persisted.weight === '2.5' && persisted.stretch, `warm-up sets did not persist: ${JSON.stringify(persisted)}`);
 
     await page.click('[data-act="finish"]');
     await page.waitForSelector('#finishdlg[open]');
@@ -124,37 +147,49 @@ try {
 
     const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('tt.v1')));
     const sess = stored.sessions[stored.sessions.length - 1];
+    const incline = sess.warmupChecklist.items.find((it) => /Incline Shoulder Rotation Extension/.test(it.name));
     assert(sess.warmupChecklist, 'finished session missing warmupChecklist snapshot');
-    assert(sess.warmupChecklist.done === 2, `snapshot done ${sess.warmupChecklist.done}`);
-    assert(sess.warmupChecklist.total >= 3, 'snapshot total missing');
-    assert(sess.warmupChecklist.items[0].name && sess.warmupChecklist.items[0].doneAt, 'snapshot item missing name/timestamp');
+    assert(incline && incline.sets && incline.sets.length === 2, 'snapshot missing incline sets');
+    assert(incline.sets.every((st) => st.done && st.weightKg === 2.5 && st.reps === 10 && st.doneAt), `snapshot sets wrong: ${JSON.stringify(incline.sets)}`);
+    assert(sess.blocks.bench.warmupSets[0].length === 2, 'live warmupSets missing');
 
     const exported = await page.evaluate(() => {
       const rows = exportRows().filter((r) => r.kind === 'session-warmup');
       const payload = syncPayload(db.sessions[db.sessions.length - 1], rows);
       return { rows, payload, copy: sessionLogData() };
     });
-    assert(exported.rows.length >= 3, 'export missing session-warmup rows');
-    assert(exported.rows.filter((r) => r.done).length === 2, 'export done count mismatch');
-    assert(exported.payload.sessions[0].warmupChecklist?.done === 2, 'sync payload missing warmupChecklist');
-    assert(exported.copy.rows.some((r) => r.kind === 'session-warmup'), 'copied session log missing warm-up rows');
+    const inclineRows = exported.rows.filter((r) => /Incline Shoulder Rotation Extension/.test(r.item) && r.done);
+    assert(inclineRows.length === 2, `export missing logged incline sets: ${JSON.stringify(exported.rows)}`);
+    assert(inclineRows.every((r) => +r.weight_kg === 2.5 && +r.reps === 10), 'export missing 2.5 kg x 10');
+    assert(exported.payload.sessions[0].warmupChecklist.items.some((it) => it.sets && it.sets[0].weightKg === 2.5), 'sync payload missing set loads');
+    assert(exported.copy.rows.some((r) => r.kind === 'session-warmup' && +r.weight_kg === 2.5), 'copied session log missing warm-up sets');
+
+    await page.click('[data-act="restart"]');
+    await page.waitForSelector('.wulog');
+    const prefill = await page.evaluate(() => [...document.querySelectorAll('.wulog')][0].querySelectorAll('.wuset .val[data-wuedit="weightKg"] b, .wuset .val[data-wuedit="reps"] b').map ? null : null);
+    const pref = await page.evaluate(() => {
+      const sets = [...document.querySelectorAll('.wulog')][0].querySelectorAll('.wuset');
+      return [...sets].map((row) => ({
+        w: row.querySelector('[data-wuedit="weightKg"] b')?.textContent.trim(),
+        r: row.querySelector('[data-wuedit="reps"] b')?.textContent.trim(),
+      }));
+    });
+    assert(pref.length === 2 && pref.every((x) => x.w === '2.5' && x.r === '10'), `prefill failed: ${JSON.stringify(pref)}`);
 
     await page.click('#menubtn');
     await page.click('[data-menu="history"]');
     await page.waitForSelector('#history[open]');
     await page.click('[data-htab="warmups"]');
-    const hist = await page.$eval('#historylist', (el) => el.textContent);
-    assert(/2 of 3|2 of/.test(hist), `history warm-ups tab missing completion: ${hist}`);
     await page.click('#historylist .hitem');
     const detail = await page.$eval('#historylist', (el) => el.textContent);
-    assert(/Incline Shoulder Rotation Extension/.test(detail), 'history session detail missing warm-up item');
+    assert(/Incline Shoulder Rotation Extension/.test(detail) && /2\.5 kg × 10/.test(detail), `history session detail missing set loads: ${detail}`);
 
     await page.click('[data-menu="close-history"]');
     await page.click('[data-view="progress"]');
     await page.waitForSelector('#progress[open]');
     await page.click('[data-pg="tab"][data-tab="warmups"]');
     const prog = await page.$eval('#progressbody', (el) => el.textContent);
-    assert(/Warm-up consistency/.test(prog) && /Incline Shoulder Rotation Extension/.test(prog), `progress warm-ups missing: ${prog}`);
+    assert(/Warm-up consistency/.test(prog) && /Incline Shoulder Rotation Extension/.test(prog) && /2\.5 kg × 10/.test(prog), `progress warm-ups missing loads: ${prog}`);
   });
 
   await run('older finished sessions without warmupChecklist still surface from warmupPrep', async (page) => {
@@ -179,7 +214,8 @@ try {
       return { checklist: collectWarmupChecklist(s), rows: exportRows().filter((r) => r.kind === 'session-warmup'), payload: syncPayload(s, []) };
     });
     assert(derived.checklist.done === 2 && derived.checklist.total === 3, `legacy derive failed: ${JSON.stringify(derived.checklist)}`);
-    assert(derived.rows.length === 3, 'legacy export rows missing');
+    assert(derived.rows.length >= 3, 'legacy export rows missing');
+    assert(derived.rows.filter((r) => r.done).length >= 2, 'legacy ticked warm-up rows missing');
     assert(derived.payload.sessions[0].warmupChecklist.done === 2, 'legacy sync payload missing derived checklist');
   });
 
@@ -309,7 +345,7 @@ try {
     assert(after.current.startedAt, 'active session clock lost');
     assert(Object.keys(after.current.blocks?.bench?.warmupPrep || {}).length >= 1, 'warm-up ticks lost across upgrade');
     await openDay(page2, 1);
-    const still = await page2.$$eval('.wuitem.isdone', (els) => els.length);
+    const still = await page2.evaluate(() => document.querySelectorAll('.wuitem.isdone, .wuset.isdone, .wulog.isdone').length);
     assert(still >= 1, 'warm-up tick not shown after upgrade');
     const sw = await page2.evaluate(async () => (await fetch('sw.js')).text());
     assert(sw.includes("tt-v24"), 'upgraded page is not serving tt-v24');

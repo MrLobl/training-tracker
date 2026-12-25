@@ -376,3 +376,23 @@ dialog#sync input { display: block; width: 100%; box-sizing: border-box; margin:
 .watchcue.acked .watchok { color: var(--text); }
 .watchnudge { position: fixed; left: 50%; top: calc(12px + var(--safe-t)); transform: translateX(-50%); z-index: 60; background: #f5c518; color: #111; font-weight: 800; font-size: 16px; padding: 14px 18px; border-radius: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.5); max-width: 92vw; text-align: center; }
 .watchstop { margin: 10px 0 2px; padding: 10px 12px; border-radius: 10px; background: #f5c518; color: #111; font-weight: 800; text-align: center; }
+
+/* tt-v24: warm-up tracking + MoveKit catalog search */
+.attrib { margin-top: 8px; }
+.attrib a { color: var(--blue); }
+.catfilters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0 8px; }
+.catresults { display: grid; gap: 6px; max-height: 220px; overflow-y: auto; margin: 0 0 10px; }
+.catitem { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; min-height: 44px; padding: 8px 10px; border-radius: 12px; background: var(--card2); border: 1px solid var(--line); }
+.catitem b { font-size: 15px; }
+.catmini { display: grid; gap: 4px; margin: 6px 0 2px; }
+.catmini .catitem { min-height: 38px; padding: 6px 8px; }
+.wuhist { display: grid; gap: 6px; }
+.wuhist .wurow { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+.wuhist .wurow:last-child { border-bottom: 0; }
+.wubar { height: 8px; background: var(--card); border-radius: 999px; overflow: hidden; margin: 6px 0 2px; }
+.wubar i { display: block; height: 100%; background: var(--accent); }
+.wuitemhist { padding: 4px 0; font-size: 15px; }
+.wuitemhist.miss { color: var(--muted); }
+.edwu { display: flex; align-items: flex-start; gap: 8px; padding: 6px 0; }
+.edwu .done { flex: 0 0 36px; min-height: 36px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); font-size: 18px; }
+.edwu .done.on { background: var(--accent); color: var(--accent-ink); }

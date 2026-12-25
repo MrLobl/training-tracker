@@ -572,7 +572,8 @@ function mobTickAll(blockId) {
 function summaryHtml(s) {
   const dur = sessionElapsedSec(s);
   const n = Object.values(s.sets).filter((x) => x.doneAt && !x.warmup).length;
-  return `<div class="card summary"><div class="muted">Finished ${esc(s.date)}</div><div class="big-num">${fmtClock(dur)}</div><div class="muted">${n} work sets logged · started ${esc((s.startedAt || '').slice(11, 16))} · ended ${esc((s.endedAt || '').slice(11, 16))}</div>${checkinHtml(s.checkin, 'small')}</div>` + summaryEditHtml(s);
+  const wu = warmupSummaryText(s);
+  return `<div class="card summary"><div class="muted">Finished ${esc(s.date)}</div><div class="big-num">${fmtClock(dur)}</div><div class="muted">${n} work sets logged · started ${esc((s.startedAt || '').slice(11, 16))} · ended ${esc((s.endedAt || '').slice(11, 16))}${wu ? ' · ' + esc(wu) : ''}</div>${checkinHtml(s.checkin, 'small')}</div>` + summaryEditHtml(s);
 }
 
 // Session warm-up (dynamic prep for the day's joints + extra warm-up sets). Lives INSIDE the first exercise's card and uses
@@ -1548,6 +1549,8 @@ function missingItems(s, w) {
     }
   }
   if (warm) out.push({ text: `${warm} warm-up set${warm > 1 ? 's' : ''} not ticked`, key: warmKey, low: true });
+  const wu = liveWarmupChecklist(s);
+  if (wu && wu.done < wu.total) out.push({ text: `Session warm-up: ${wu.done} of ${wu.total} moves`, block: wu.blockId, low: true });
   mob.forEach((m) => out.push(Object.assign(m, { low: true })));
   return out;
 }
@@ -1626,6 +1629,7 @@ function doFinish(s, checkin) {
   s.endedAt = isoLocal(Date.now());
   const ci = checkinClean(checkin);
   if (ci) s.checkin = ci; else delete s.checkin;
+  snapshotWarmupChecklist(s);
   db.sessions.push(s); db.current = null;
   timer = null; amrapTimer = null;
   save(); keepAwake(false); render(); renderTimer();
@@ -1767,6 +1771,14 @@ function exportRows() {
         else rows.push(Object.assign({}, base, { block: bid, item: b.name || bid, kind: 'block-note', set: '', weight_kg: '', reps: '', duration_s: '', distance_m: '', calories: '', logged_at: '', done: false, note: 'Note: ' + r.note }));
       }
     }
+    const wu = collectWarmupChecklist(s);
+    if (wu) for (const it of wu.items) {
+      rows.push(Object.assign({}, base, {
+        block: it.blockId || wu.blockId || '', item: it.name, kind: 'session-warmup', set: (it.index ?? 0) + 1,
+        weight_kg: '', reps: '', duration_s: '', distance_m: '', calories: '',
+        logged_at: it.doneAt || '', done: !!it.done, note: [it.detail, it.done ? 'ticked' : 'not ticked'].filter(Boolean).join(' · '),
+      }));
+    }
   }
   return rows;
 }
@@ -1893,7 +1905,7 @@ function renderHistory() {
   if (historyDetail) { tabs.classList.add('hidden'); list.innerHTML = historyDetail.type === 'session' ? sessionDetailHtml(historyDetail.id) : exerciseDetailHtml(historyDetail.id); return; }
   tabs.classList.remove('hidden');
   tabs.querySelectorAll('button').forEach((b) => b.classList.toggle('sel', b.dataset.htab === historyTab));
-  list.innerHTML = historyTab === 'sessions' ? sessionsListHtml() : exercisesListHtml();
+  list.innerHTML = historyTab === 'sessions' ? sessionsListHtml() : historyTab === 'warmups' ? historyWarmupsHtml() : exercisesListHtml();
 }
 function sessionsListHtml() {
   const all = combinedHistory().reverse();
@@ -1917,8 +1929,10 @@ function sessionDetailHtml(id) {
     const g = groups[groups.length - 1];
     if (g && g.name === x.exercise) g.sets.push(x); else groups.push({ name: x.exercise, sets: [x] });
   }
+  const wu = s.source === 'app' && s.session ? warmupChecklistHtml(s.session) : '';
   return `<button class="back" data-hback>‹ All sessions</button>
-    <h3>${esc(fmtDayLabel(s.date))}</h3><div class="muted small">${s.source === 'app' ? esc(s.title) : 'Fitbod'} · ${hhmm(s.start)}${s.end && s.end !== s.start ? '–' + hhmm(s.end) : ''}</div>
+    <h3>${esc(fmtDayLabel(s.date))}</h3><div class="muted small">${s.source === 'app' ? esc(s.title) : 'Fitbod'} · ${hhmm(s.start)}${s.end && s.end !== s.start ? '–' + hhmm(s.end) : ''}${s.warmupChecklist ? ` · warm-up ${s.warmupChecklist.done}/${s.warmupChecklist.total}` : ''}</div>
+    ${wu}
     ${groups.map((g) => `<div class="hgroup"><button class="hname" data-hexercise="${esc(planNameForFitbod(g.name))}">${esc(g.name)}</button>
       ${g.sets.map((x) => `<div class="hset ${x.warmup ? 'wu' : ''}">${esc(fmtHistSet(x))}</div>`).join('')}</div>`).join('')}`;
 }
@@ -2150,7 +2164,7 @@ function appHistorySessions() {
       t: Date.parse(x.doneAt), exercise: x.exercise, reps: x.reps ?? null, weightKg: x.weightKg ?? null,
       durationSec: x.durationSec ?? null, distanceM: null, warmup: !!x.warmup, note: x.note || '', userNote: x.userNote || '', idx: x.idx, target: x.target || null }));
     sets.sort((a, b) => a.t - b.t);
-    return { source: 'app', id: 'app:' + s.id, title: s.workoutTitle, date: s.date, start: s.startedAt, end: s.endedAt, unfinished: !!s.unfinished, sets };
+    return { source: 'app', id: 'app:' + s.id, rawId: s.id, title: s.workoutTitle, date: s.date, start: s.startedAt, end: s.endedAt, unfinished: !!s.unfinished, sets, warmupChecklist: collectWarmupChecklist(s), session: s };
   });
 }
 function combinedHistory() {
@@ -2280,7 +2294,12 @@ function toB64(str) {
   return btoa(bin);
 }
 function syncPayload(s, rows) {
-  return { app: 'training-tracker', schemaVersion: 1, exportedAt: isoLocal(Date.now()), sessions: [s], rows };
+  const session = Object.assign({}, s);
+  if (!session.warmupChecklist) {
+    const c = collectWarmupChecklist(s);
+    if (c) session.warmupChecklist = c;
+  }
+  return { app: 'training-tracker', schemaVersion: 1, exportedAt: isoLocal(Date.now()), sessions: [session], rows };
 }
 function syncStatusText() {
   const st = SyncStore.load();
@@ -2563,7 +2582,7 @@ function pgPastHtml() {
     const cond = pgCondBlocks(s).map((c) => c.b.name).join(', ');
     const notes = pgNoteCount(s);
     return `<button class="hitem pgsess" data-pg="session" data-id="${esc(s.id)}"><div><b>${esc(fmtDayLabel(s.date))}</b> <span class="muted small">${esc(pgDayName(s.date))} · ${esc(s.workoutTitle || s.workoutId)}</span> ${s.editedAt ? '<span class="editedtag">edited</span>' : ''}</div>
-      <div class="muted small">${pgDur(s)} · ${pgWorkSets(s)} work sets${cond ? ' · ' + esc(cond) : ''}${notes ? ` · ${notes} note${notes > 1 ? 's' : ''}` : ''}</div>${checkinHtml(s.checkin, 'small muted')}${pgSyncBadge(s) ? `<div class="small">${pgSyncBadge(s)}</div>` : ''}</button>`;
+      <div class="muted small">${pgDur(s)} · ${pgWorkSets(s)} work sets${warmupSummaryText(s) ? ' · ' + esc(warmupSummaryText(s)) : ''}${cond ? ' · ' + esc(cond) : ''}${notes ? ` · ${notes} note${notes > 1 ? 's' : ''}` : ''}</div>${checkinHtml(s.checkin, 'small muted')}${pgSyncBadge(s) ? `<div class="small">${pgSyncBadge(s)}</div>` : ''}</button>`;
   }).join('');
 }
 
@@ -2581,6 +2600,7 @@ function pgSessionDetailHtml(id) {
     <h3>${esc(fmtDayLabel(s.date))} · ${esc(s.workoutTitle || '')}</h3>
     <div class="muted small">${pgDur(s)} · ${pgWorkSets(s)} work sets · started ${esc(hhmm(s.startedAt))} · ended ${esc(hhmm(s.endedAt))}${s.editedAt ? ' · edited ' + esc(s.editedAt.slice(0, 16).replace('T', ' ')) : ''}</div>
     ${checkinHtml(s.checkin, 'small')}
+    ${warmupChecklistHtml(s)}
     <div class="pgactions"><button class="primary" data-pg="edit" data-id="${esc(s.id)}">✎ Edit session</button>${pgSyncBadge(s)}</div>`;
   const exSection = (b, ex) => {
     const sets = pgExerciseSets(s, b.id, ex.id);
@@ -2620,9 +2640,9 @@ function pgCondDetail(b, r) {
 
 function renderProgress() {
   const body = $('#progressbody');
-  $('#progresstabs').classList.toggle('hidden', !!pgSession && pgTab === 'past');
+  $('#progresstabs').classList.toggle('hidden', !!pgSession);
   $('#progresstabs').querySelectorAll('button').forEach((b) => b.classList.toggle('sel', b.dataset.tab === pgTab));
-  body.innerHTML = pgTab === 'prs' ? pgPrsHtml() : pgPastHtml();
+  body.innerHTML = pgSession ? pgSessionDetailHtml(pgSession) : pgTab === 'prs' ? pgPrsHtml() : pgTab === 'warmups' ? pgWarmupsHtml() : pgPastHtml();
 }
 function openProgress(tab, sessionId) {
   pgTab = tab || 'prs'; pgSession = sessionId || null; pgSearch = '';
@@ -2654,6 +2674,14 @@ let edDraft = null, edId = null;
 function openEditor(id) {
   const s = pgFindSession(id); if (!s || !s.endedAt) return;
   edId = id; edDraft = JSON.parse(JSON.stringify(s));
+  const snap = edDraft.warmupChecklist;
+  if (snap && Array.isArray(snap.items)) {
+    for (const it of snap.items) {
+      if (!it.done || !it.blockId) continue;
+      const doneP = ((edDraft.blocks[it.blockId] ||= {}).warmupPrep ||= {});
+      if (!doneP[it.index] && !doneP[String(it.index)]) doneP[it.index] = it.doneAt || isoLocal(Date.now());
+    }
+  }
   renderEditor();
   $('#editdlg').showModal();
   $('#editbody').scrollTop = 0;
@@ -2674,6 +2702,7 @@ function renderEditor() {
   $('#edittitle').textContent = `Edit · ${fmtDayLabel(s.date)}`;
   let html = `<p class="muted small">${esc(s.workoutTitle || '')}. Changes are only saved when you tap Save edits. Unticking a set keeps it but marks it not done.</p>`;
   html += `<div class="hgroup edgrp checkin"><div class="hname">Check-in</div>${checkinFormHtml(s.checkin, 'edit')}</div>`;
+  html += warmupChecklistHtml(s, { edit: true });
   const seen = new Set();
   for (const b of pgSessionBlocks(s)) {
     if (b.type === 'mobility') continue;
@@ -2726,6 +2755,13 @@ $('#editbody').addEventListener('click', (e) => {
   const t = e.target.closest('[data-ed]'); if (!t || !edDraft) return;
   const a = t.dataset.ed;
   if (a === 'tick') { const x = edDraft.sets[t.dataset.key]; if (!x) return; if (x.doneAt) delete x.doneAt; else x.doneAt = isoLocal(Date.now()); renderEditor(); }
+  else if (a === 'wu') {
+    const doneP = ((edDraft.blocks[t.dataset.block] ||= {}).warmupPrep ||= {});
+    const i = t.dataset.i;
+    if (doneP[i]) delete doneP[i]; else doneP[i] = isoLocal(Date.now());
+    snapshotWarmupChecklist(edDraft);
+    renderEditor();
+  }
   else if (a === 'remove') {
     const x = edDraft.sets[t.dataset.key]; if (!x) return;
     if (confirm(`Remove this ${x.exercise || ''} set (${pgSetText(x)})?`)) { delete edDraft.sets[t.dataset.key]; renderEditor(); }
@@ -2776,6 +2812,7 @@ $('#editdlg').addEventListener('click', (e) => {
   const after = JSON.stringify(Object.assign({}, edDraft, { editedAt: undefined }));
   if (before !== after) {
     const ci = checkinClean(edDraft.checkin); if (ci) edDraft.checkin = ci; else delete edDraft.checkin;
+    snapshotWarmupChecklist(edDraft);
     edDraft.editedAt = isoLocal(Date.now());
     db.sessions[i] = edDraft; save();
     queueEditSync(edDraft);
@@ -2954,11 +2991,37 @@ const QUICK_ADD_EXERCISES = ['Cable Lateral Raise', 'Face Pull', 'Cable Tricep P
 
 function swapSuggestionsFor(name) {
   const out = [];
+  const src = inferCatalogProfile(name);
+  if (catalogIndex.length) {
+    const scored = [];
+    const pat = new Set(src.movementPattern || []);
+    const prim = new Set(src.primaryMuscles || []);
+    const eq = new Set(src.equipment || []);
+    const sec = new Set(src.secondaryMuscles || []);
+    for (const row of catalogIndex) {
+      const e = row.e;
+      if (catalogNorm(e.name) === catalogNorm(name) || (e.aliases || []).some((a) => catalogNorm(a) === catalogNorm(name))) continue;
+      let score = 0;
+      if ((e.movementPattern || []).some((p) => pat.has(p))) score += 5;
+      score += (e.primaryMuscles || []).filter((m) => prim.has(m)).length * 4;
+      if ((e.equipment || []).some((x) => eq.has(x))) score += 3;
+      if ((e.secondaryMuscles || []).some((m) => prim.has(m) || sec.has(m))) score += 1;
+      if (!!src.isUnilateral === !!e.isUnilateral) score += 0.5;
+      if (score >= 5) scored.push({ name: e.name, score });
+    }
+    scored.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+    scored.slice(0, 8).forEach((x) => out.push(x.name));
+  }
   for (const [re, list] of SWAP_SUGGESTIONS) if (re.test(name)) list.forEach((x) => { if (x !== name && !out.includes(x)) out.push(x); });
   for (const l of pgLiftNames(false)) { if (l.name !== name && !out.includes(l.name) && out.length < 8) out.push(l.name); }
   return out.slice(0, 8);
 }
 function guessExType(name) {
+  const e = catalogFind(name);
+  if (e) {
+    if ((e.movementPattern || []).includes('Stretch') || /hold|plank/i.test(e.name)) return 'timed';
+    if ((e.equipment || []).length === 1 && e.equipment[0] === 'Bodyweight' && !(e.movementPattern || []).includes('Stretch')) return 'bodyweight';
+  }
   if (/plank|side bridge|hold|dead hang/i.test(name)) return 'timed';
   if (/pull up|chin up|^dip$|dead bug|hanging leg|inverted hang|push up/i.test(name)) return 'bodyweight';
   return 'weighted';
@@ -2987,6 +3050,9 @@ function openSwapDialog(blockId, exId) {
   const sugs = swapSuggestionsFor(origName);
   $('#swapchips').innerHTML = sugs.map((n) => `<button type="button" data-swapchip="${esc(n)}">${esc(n)}</button>`).join('');
   $('#swapname').value = '';
+  if ($('#swapmuscle')) $('#swapmuscle').value = '';
+  if ($('#swapequip')) $('#swapequip').value = '';
+  refreshSwapCatalog();
   const curType = ex.metric === 'time' ? 'timed' : (ex.bodyweight ? 'bodyweight' : 'weighted');
   setTypePills('#swaptype', 'stype', curType);
   $('#swaprevert').classList.toggle('hidden', !existingSwap);
@@ -3069,6 +3135,7 @@ $('#swapdlg').addEventListener('click', (e) => {
     $('#swapname').value = n;
     setTypePills('#swaptype', 'stype', guessExType(n));
     $('#swapchips').querySelectorAll('button').forEach((b) => b.classList.toggle('sel', b === ch));
+    $('#swapresults')?.querySelectorAll('button').forEach((b) => b.classList.toggle('sel', b === ch));
     return;
   }
   const tp = e.target.closest('[data-stype]');
@@ -3078,6 +3145,9 @@ $('#swapdlg').addEventListener('click', (e) => {
   else if (b.dataset.swap === 'apply') applySwap();
   else if (b.dataset.swap === 'revert' && swapCtx) revertSwap(swapCtx.blockId, swapCtx.exId);
 });
+$('#swapname').addEventListener('input', refreshSwapCatalog);
+$('#swapmuscle').addEventListener('change', refreshSwapCatalog);
+$('#swapequip').addEventListener('change', refreshSwapCatalog);
 
 // Add extra exercise mid-workout
 function updateAddExFields(t) {
@@ -3089,6 +3159,9 @@ function openAddExDialog() {
   const sugs = [...new Set([...QUICK_ADD_EXERCISES, ...pgLiftNames(false).slice(0, 6).map((x) => x.name)])].slice(0, 8);
   $('#addexchips').innerHTML = sugs.map((n) => `<button type="button" data-addchip="${esc(n)}">${esc(n)}</button>`).join('');
   $('#addexname').value = '';
+  if ($('#addexmuscle')) $('#addexmuscle').value = '';
+  if ($('#addexequip')) $('#addexequip').value = '';
+  refreshAddCatalog();
   $('#addexsets').value = '3';
   $('#addexw').value = '';
   $('#addexr').value = '10';
@@ -3149,6 +3222,7 @@ $('#addexdlg').addEventListener('click', (e) => {
     const t = guessExType(n);
     setTypePills('#addextype', 'atype', t); updateAddExFields(t);
     $('#addexrest').value = String(smartRestDefault({ name: n, metric: t === 'timed' ? 'time' : 'reps' }));
+    $('#addexchips').querySelectorAll('button').forEach((b) => b.classList.toggle('sel', b.dataset.addchip === n));
     return;
   }
   const tp = e.target.closest('[data-atype]');
@@ -3157,6 +3231,9 @@ $('#addexdlg').addEventListener('click', (e) => {
   if (b.dataset.addex === 'close') $('#addexdlg').close();
   else if (b.dataset.addex === 'apply') applyAddEx();
 });
+$('#addexname').addEventListener('input', refreshAddCatalog);
+$('#addexmuscle').addEventListener('change', refreshAddCatalog);
+$('#addexequip').addEventListener('change', refreshAddCatalog);
 
 // ---------- In-app Plan Editor & Block JSON Import/Export ----------
 let plTab = 'edit', plDraft = null, plWorkoutId = null, plScope = 'base', plImportText = '', plImportPreview = null, plImportErr = '';
@@ -3270,6 +3347,7 @@ function plEditHtml() {
           ${mv}
           ${plScope === 'base' ? `<button class="rmbtn" data-pl="rmblk" data-bid="${esc(b.id)}" aria-label="Remove exercise">✕</button>` : ''}
         </div>
+        ${planCatalogHtml(b.id, b.id, b.name)}
         ${exRows(b, b.id)}
         <div class="plmeta"><span class="muted small">Rest (sec):</span><input class="edin" type="number" inputmode="numeric" min="0" step="15" data-pl="rest" data-bid="${esc(b.id)}" value="${b.restSec ?? smartRestDefault(b)}"></div>
       </div>`;
@@ -3277,7 +3355,7 @@ function plEditHtml() {
     // superset
     return `<div class="plcard">
       <div class="plcard-head"><div style="flex:1"><b>${esc(b.name)}</b> <span class="muted small">superset</span></div>${mv}${plScope === 'base' ? `<button class="rmbtn" data-pl="rmblk" data-bid="${esc(b.id)}" aria-label="Remove superset">✕</button>` : ''}</div>
-      ${(b.exercises || []).map((ex) => `<div style="margin-top:8px"><input class="edin wide" type="text" data-pl="name" data-bid="${esc(b.id)}" data-exid="${esc(ex.id)}" value="${esc(ex.name)}">${exRows(ex, ex.id)}</div>`).join('')}
+      ${(b.exercises || []).map((ex) => `<div style="margin-top:8px"><input class="edin wide" type="text" data-pl="name" data-bid="${esc(b.id)}" data-exid="${esc(ex.id)}" value="${esc(ex.name)}">${planCatalogHtml(b.id, ex.id, ex.name)}${exRows(ex, ex.id)}</div>`).join('')}
       <div class="plmeta"><span class="muted small">Rest (sec):</span><input class="edin" type="number" inputmode="numeric" min="0" step="15" data-pl="rest" data-bid="${esc(b.id)}" value="${b.restSec ?? 75}"></div>
     </div>`;
   }).join('');
@@ -3358,6 +3436,8 @@ $('#plandlg').addEventListener('input', (e) => {
   if (a === 'name') {
     const tgt = plTargetExercise(t.dataset.bid, t.dataset.exid);
     if (tgt) tgt.ex.name = t.value;
+    const mini = t.parentElement.querySelector(`[data-plmini="${t.dataset.bid}|${t.dataset.exid}"]`) || t.parentElement.parentElement.querySelector(`[data-plmini="${CSS.escape(t.dataset.bid)}|${CSS.escape(t.dataset.exid)}"]`);
+    if (mini) mini.outerHTML = planCatalogHtml(t.dataset.bid, t.dataset.exid, t.value) || `<div class="catmini" data-plmini="${esc(t.dataset.bid)}|${esc(t.dataset.exid)}"></div>`;
   } else if (a === 'rest') {
     const base = plDraft.workouts.find((w) => w.id === plWorkoutId);
     const b = base?.blocks.find((x) => x.id === t.dataset.bid);
@@ -3377,6 +3457,12 @@ $('#plandlg').addEventListener('click', async (e) => {
   const t = e.target.closest('[data-pl]'); if (!t) return;
   const a = t.dataset.pl;
   if (a === 'close') { $('#plandlg').close(); return; }
+  if (a === 'pick') {
+    const tgt = plTargetExercise(t.dataset.bid, t.dataset.exid);
+    if (tgt) tgt.ex.name = t.dataset.name;
+    renderPlanEditor();
+    return;
+  }
   if (a === 'tab') { plTab = t.dataset.tab; renderPlanEditor(); $('#planbody').scrollTop = 0; return; }
   if (a === 'mv' && plScope === 'base') {
     const w = plDraft.workouts.find((x) => x.id === plWorkoutId);
@@ -3478,6 +3564,226 @@ $('#planfile').addEventListener('change', async (e) => {
   renderPlanEditor();
 });
 
+// ---------- session warm-up checklist tracking (tt-v24) ----------
+// Live ticks stay in session.blocks[blockId].warmupPrep = { "<index>": iso }. On finish we snapshot names + completion
+// onto session.warmupChecklist so history, export, and cloud sync do not depend on reconstructing the plan later.
+function warmupBlocksOf(w) {
+  return ((w && w.blocks) || []).filter((b) => b && b.sessionWarmup && Array.isArray(b.sessionWarmup.items) && b.sessionWarmup.items.length);
+}
+function liveWarmupChecklist(s) {
+  if (!s) return null;
+  const w = s.planSnapshot || (s.workoutId ? workoutById(s.workoutId) : null);
+  const blocks = warmupBlocksOf(w);
+  if (!blocks.length) return null;
+  const items = [];
+  for (const b of blocks) {
+    const doneP = (s.blocks && s.blocks[b.id] && s.blocks[b.id].warmupPrep) || {};
+    b.sessionWarmup.items.forEach((it, i) => {
+      const doneAt = doneP[i] || doneP[String(i)] || null;
+      items.push({ name: it.name, detail: it.detail || '', blockId: b.id, index: i, done: !!doneAt, doneAt: doneAt || null });
+    });
+  }
+  return { title: blocks[0].sessionWarmup.title || 'Session warm-up', blockId: blocks[0].id, items, done: items.filter((x) => x.done).length, total: items.length };
+}
+function collectWarmupChecklist(s) {
+  const live = liveWarmupChecklist(s);
+  if (live) return live;
+  if (s && s.warmupChecklist && Array.isArray(s.warmupChecklist.items) && s.warmupChecklist.items.length) return s.warmupChecklist;
+  return null;
+}
+function snapshotWarmupChecklist(s) {
+  const c = liveWarmupChecklist(s);
+  if (c) s.warmupChecklist = c; else delete s.warmupChecklist;
+  return c;
+}
+function warmupSummaryText(s) {
+  const c = collectWarmupChecklist(s);
+  return c ? `warm-up ${c.done}/${c.total}` : '';
+}
+function warmupChecklistHtml(s, opts) {
+  const c = collectWarmupChecklist(s);
+  if (!c) return '';
+  const edit = opts && opts.edit;
+  const rows = c.items.map((it) => {
+    const tick = it.done ? '✓' : '–';
+    const when = it.doneAt ? ` · ${hhmm(it.doneAt)}` : '';
+    if (edit) {
+      return `<div class="edwu"><button class="done ${it.done ? 'on' : ''}" data-ed="wu" data-block="${esc(it.blockId)}" data-i="${it.index}" aria-label="Toggle ${esc(it.name)}">${it.done ? '✓' : ''}</button>
+        <div><b>${esc(it.name)}</b> <span class="muted small">${esc(it.detail || '')}${when}</span></div></div>`;
+    }
+    return `<div class="wuitemhist ${it.done ? '' : 'miss'}">${tick} ${esc(it.name)}${it.detail ? ` <span class="muted small">${esc(it.detail)}</span>` : ''}<span class="muted small">${when}</span></div>`;
+  }).join('');
+  return `<div class="hgroup"><div class="hname">${esc(c.title || 'Session warm-up')}</div><div class="muted small">${c.done} of ${c.total} ticked</div>${rows}</div>`;
+}
+function warmupSessions() {
+  return pgFinished().map((s) => ({ s, c: collectWarmupChecklist(s) })).filter((x) => x.c);
+}
+function pgWarmupsHtml() {
+  const rows = warmupSessions().slice().sort((a, b) => String(b.s.startedAt || b.s.date).localeCompare(String(a.s.startedAt || a.s.date)));
+  if (!rows.length) return '<p class="muted">No finished sessions with a warm-up checklist yet.</p>';
+  const recent = rows.slice(0, 8);
+  const tot = recent.reduce((a, x) => a + x.c.total, 0), done = recent.reduce((a, x) => a + x.c.done, 0);
+  const pct = tot ? Math.round(done / tot * 100) : 0;
+  const full = recent.filter((x) => x.c.done === x.c.total).length;
+  const byItem = new Map();
+  for (const x of rows) for (const it of x.c.items) {
+    const e = byItem.get(it.name) || { name: it.name, n: 0, done: 0 };
+    e.n++; if (it.done) e.done++;
+    byItem.set(it.name, e);
+  }
+  const items = [...byItem.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
+  return `<div class="pgcard"><h3>Warm-up consistency</h3>
+      <div class="muted small">Last ${recent.length} session${recent.length > 1 ? 's' : ''}: ${done}/${tot} items · ${full} fully ticked</div>
+      <div class="wubar" aria-hidden="true"><i style="width:${pct}%"></i></div>
+      <div class="muted small">${pct}% completed</div></div>
+    <div class="pgcard"><h3>By move</h3><div class="wuhist">${items.map((e) => `<div class="wurow"><span>${esc(e.name)}</span><b>${e.done}/${e.n}</b></div>`).join('')}</div></div>
+    <div class="pgcard"><h3>Recent sessions</h3>${recent.map((x) => `<button class="hitem" data-pg="session" data-id="${esc(x.s.id)}"><div><b>${esc(fmtDayLabel(x.s.date))}</b> <span class="muted small">${esc(x.s.workoutTitle || '')}</span></div>
+      <div class="muted small">${x.c.done} of ${x.c.total} · ${esc(x.c.title || 'Session warm-up')}</div></button>`).join('')}</div>`;
+}
+function historyWarmupsHtml() {
+  const rows = db.sessions.filter((s) => s && s.endedAt).map((s) => ({ s, c: collectWarmupChecklist(s) })).filter((x) => x.c)
+    .sort((a, b) => String(b.s.startedAt || b.s.date).localeCompare(String(a.s.startedAt || a.s.date)));
+  if (!rows.length) return '<p class="muted">No warm-up checklists in finished sessions yet.</p>';
+  return `<p class="muted small">${rows.length} session${rows.length > 1 ? 's' : ''} with a warm-up checklist</p>` + rows.slice(0, historyLimit).map((x) =>
+    `<button class="hitem" data-hsession="${esc('app:' + x.s.id)}"><div><b>${esc(fmtDayLabel(x.s.date))}</b> <span class="muted small">${esc(x.s.workoutTitle || '')}</span></div>
+      <div class="muted small">${x.c.done} of ${x.c.total} ticked · ${esc(x.c.title || 'Session warm-up')}</div></button>`).join('')
+    + (rows.length > historyLimit ? '<button class="hitem more" data-hmore>Show more</button>' : '');
+}
+
+// ---------- MoveKit exercise catalog (CC BY 4.0 metadata only, tt-v24) ----------
+let catalog = null;
+let catalogIndex = [];
+const CATALOG_STOP = new Set(['the', 'and', 'with', 'for', 'from', 'bar']);
+function catalogNorm(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+function catalogTokens(s) { return catalogNorm(s).split(' ').filter((w) => w.length > 1 && !CATALOG_STOP.has(w)); }
+function indexCatalog(data) {
+  catalog = data && Array.isArray(data.exercises) ? data : null;
+  catalogIndex = catalog ? catalog.exercises.map((e) => {
+    const names = [e.name].concat(e.aliases || []);
+    const hay = catalogNorm([e.name].concat(e.aliases || [], e.primaryMuscles || [], e.secondaryMuscles || [], e.equipment || [], e.movementPattern || []).join(' '));
+    return { e, nameNorm: catalogNorm(e.name), aliasNorms: (e.aliases || []).map(catalogNorm), norms: names.map(catalogNorm), tokens: new Set(names.flatMap(catalogTokens)), hay };
+  }) : [];
+}
+function catalogFind(name) {
+  if (!catalogIndex.length || !name) return null;
+  const n = catalogNorm(name);
+  const nt = catalogTokens(name);
+  let best = null, bestScore = 0;
+  for (const row of catalogIndex) {
+    if (row.norms.includes(n)) return row.e;
+    let score = 0;
+    if (row.norms.some((x) => x.includes(n) || n.includes(x))) score += 6;
+    score += nt.filter((t) => row.tokens.has(t) || row.hay.includes(t)).length * 2;
+    if (score > bestScore) { bestScore = score; best = row.e; }
+  }
+  return bestScore >= 4 ? best : null;
+}
+function catalogSearch(query, opts) {
+  opts = opts || {};
+  const q = catalogNorm(query);
+  const qTokens = catalogTokens(query);
+  const muscle = opts.muscle || '';
+  const equipment = opts.equipment || '';
+  const exclude = catalogNorm(opts.exclude || '');
+  const limit = opts.limit || 12;
+  const out = [];
+  for (const row of catalogIndex) {
+    const e = row.e;
+    if (exclude && (row.norms.includes(exclude) || catalogNorm(e.name) === exclude)) continue;
+    if (muscle && !(e.primaryMuscles || []).includes(muscle) && !(e.secondaryMuscles || []).includes(muscle)) continue;
+    if (equipment && !(e.equipment || []).includes(equipment)) continue;
+    let score = 0;
+    if (!q) score = 1;
+    else {
+      if (row.nameNorm === q) score += 40;
+      else if (row.aliasNorms.includes(q)) score += 32;
+      else if (row.nameNorm.startsWith(q)) score += 24;
+      else if (row.aliasNorms.some((x) => x.startsWith(q))) score += 16;
+      else if (row.nameNorm.includes(q) || row.aliasNorms.some((x) => x.includes(q))) score += 10;
+      else if (row.hay.includes(q)) score += 4;
+      const nameHit = qTokens.filter((t) => row.nameNorm.includes(t)).length;
+      const anyHit = qTokens.filter((t) => row.hay.includes(t)).length;
+      score += nameHit * 6 + anyHit * 2;
+      if (qTokens.length && nameHit === qTokens.length) score += 10;
+      else if (qTokens.length && anyHit === qTokens.length) score += 4;
+    }
+    if (score > 0) out.push({ e, score });
+  }
+  out.sort((a, b) => b.score - a.score || a.e.name.localeCompare(b.e.name));
+  return out.slice(0, limit).map((x) => x.e);
+}
+function inferCatalogProfile(name) {
+  const found = catalogFind(name);
+  if (found) return found;
+  const n = catalogNorm(name);
+  const p = { name, primaryMuscles: [], secondaryMuscles: [], equipment: [], movementPattern: [], isUnilateral: /single|one arm|unilateral|split/.test(n) };
+  const add = (arr, v) => { if (v && !arr.includes(v)) arr.push(v); };
+  if (/bench|chest|fly|dip|push up|pushup/.test(n)) { add(p.primaryMuscles, 'Chest'); add(p.movementPattern, 'Push'); }
+  if (/squat|leg press|leg ext/.test(n)) { add(p.primaryMuscles, 'Quadriceps'); add(p.movementPattern, 'Squat'); }
+  if (/lunge|split|step up|stepup/.test(n)) { add(p.primaryMuscles, 'Quadriceps'); add(p.movementPattern, 'Lunge'); }
+  if (/deadlift|hinge|rdl|good morning|hip thrust|pull through/.test(n)) { add(p.primaryMuscles, /thrust/.test(n) ? 'Glutes' : 'Hamstrings'); add(p.movementPattern, 'Hinge'); }
+  if (/row|pulldown|pull up|pullup|chin|face pull/.test(n)) { add(p.primaryMuscles, 'Back'); add(p.movementPattern, 'Pull'); }
+  if ((/press|raise|delt|shoulder/.test(n)) && !/bench|leg press/.test(n)) { add(p.primaryMuscles, 'Shoulders'); add(p.movementPattern, /raise|fly|delt/.test(n) ? 'Isolation' : 'Push'); }
+  if (/curl/.test(n)) { add(p.primaryMuscles, 'Biceps'); add(p.movementPattern, 'Isolation'); }
+  if (/tricep|pushdown|skull/.test(n)) { add(p.primaryMuscles, 'Triceps'); add(p.movementPattern, 'Isolation'); }
+  if (/calf/.test(n)) { add(p.primaryMuscles, 'Calves'); add(p.movementPattern, 'Isolation'); }
+  if (/plank|crunch|bridge|dead bug|leg raise|lever/.test(n)) { add(p.primaryMuscles, 'Core'); add(p.movementPattern, 'Core'); }
+  if (/dumbbell/.test(n)) add(p.equipment, 'Dumbbell');
+  else if (/barbell|zercher/.test(n)) add(p.equipment, 'Barbell');
+  else if (/cable/.test(n)) add(p.equipment, 'Cable Machine');
+  else if (/machine/.test(n)) add(p.equipment, 'Machine');
+  else if (/bodyweight|pull up|dip|plank/.test(n)) add(p.equipment, 'Bodyweight');
+  return p;
+}
+function catalogMeta(e) {
+  return [(e.primaryMuscles || []).join(', '), (e.equipment || []).join(', '), (e.movementPattern || []).join(', '), e.isUnilateral ? 'unilateral' : ''].filter(Boolean).join(' · ');
+}
+function catalogResultsHtml(list, attr) {
+  if (!catalogIndex.length) return '<p class="muted small">Exercise catalog is not loaded. You can still type a custom name.</p>';
+  if (!list.length) return '<p class="muted small">No catalog match. You can still type a custom name.</p>';
+  return list.map((e) => `<button type="button" class="catitem" ${attr}="${esc(e.name)}"><b>${esc(e.name)}</b><span class="muted small">${esc(catalogMeta(e))}</span></button>`).join('');
+}
+function fillCatalogFilters(muscleSel, equipSel) {
+  const muscles = (catalog && catalog.muscles) || [];
+  const equipment = (catalog && catalog.equipment) || [];
+  if (muscleSel && muscleSel.options.length <= 1) muscleSel.innerHTML = '<option value="">Any muscle</option>' + muscles.map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
+  if (equipSel && equipSel.options.length <= 1) equipSel.innerHTML = '<option value="">Any equipment</option>' + equipment.map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
+}
+function refreshSwapCatalog() {
+  fillCatalogFilters($('#swapmuscle'), $('#swapequip'));
+  const q = ($('#swapname') && $('#swapname').value) || '';
+  const muscle = $('#swapmuscle')?.value || '';
+  const equipment = $('#swapequip')?.value || '';
+  const box = $('#swapresults'); if (!box) return;
+  if (!q && !muscle && !equipment) { box.innerHTML = ''; return; }
+  const list = catalogSearch(q, { muscle, equipment, exclude: swapCtx && swapCtx.origName, limit: 10 });
+  box.innerHTML = catalogResultsHtml(list, 'data-swapchip');
+}
+function refreshAddCatalog() {
+  fillCatalogFilters($('#addexmuscle'), $('#addexequip'));
+  const q = ($('#addexname') && $('#addexname').value) || '';
+  const muscle = $('#addexmuscle')?.value || '';
+  const equipment = $('#addexequip')?.value || '';
+  const box = $('#addexresults'); if (!box) return;
+  if (!q && !muscle && !equipment) { box.innerHTML = ''; return; }
+  const list = catalogSearch(q, { muscle, equipment, limit: 10 });
+  box.innerHTML = catalogResultsHtml(list, 'data-addchip');
+}
+function planCatalogHtml(bid, exid, name) {
+  const list = catalogSearch(name, { limit: 5 });
+  if (!list.length) return '';
+  return `<div class="catmini" data-plmini="${esc(bid)}|${esc(exid)}">${list.map((e) => `<button type="button" class="catitem" data-pl="pick" data-bid="${esc(bid)}" data-exid="${esc(exid)}" data-name="${esc(e.name)}"><b>${esc(e.name)}</b><span class="muted small">${esc(catalogMeta(e))}</span></button>`).join('')}</div>`;
+}
+async function loadCatalogJson() {
+  const fromNet = fetch('exercises.json', { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error('exercises.json HTTP ' + r.status); return r.json(); });
+  try { return await withTimeout(fromNet, BOOT_NET_TIMEOUT_MS); }
+  catch (e) {
+    const c = await cachedJson('exercises.json');
+    if (c) { fromNet.catch(() => {}); return c; }
+    try { return await withTimeout(fromNet, 8000); } catch { return null; }
+  }
+}
+
 // ---------- boot ----------
 // Boot that always ends with something on screen (14 Dec 2026): plan.json is fetched with a ~4 s timeout and falls back to
 // the offline copy; any error is shown instead of leaving "Loading…". Stored logs (localStorage) are never changed here.
@@ -3543,6 +3849,7 @@ async function boot() {
     const custom = PlanStore.load();
     plan = (custom && validatePlan(custom).ok) ? custom : defaultPlan;
   } catch (e) { showBootError(e, 'boot'); return; }
+  try { indexCatalog(await loadCatalogJson()); } catch (e) { console.error(e); indexCatalog(null); }
   const today = new Date();
   // Resume an unfinished session from another day only if it is today's; otherwise show today.
   viewDate = today;

@@ -85,16 +85,17 @@
       <button data-menu="close">Close</button>
     </div>
     <p class="muted small">Add to Home Screen (Share → Add to Home Screen) to use it like an app, offline too.</p>
+    <p class="muted small attrib">Exercise data by <a href="https://movekit.com" rel="noopener">MoveKit</a>, licensed under <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener nofollow">CC BY 4.0</a>.</p>
   </dialog>
 
   <dialog id="history" class="big-dialog">
     <div class="dlg-head"><h2 id="historytitle">History</h2><button data-menu="close-history" class="iconbtn" aria-label="Close">✕</button></div>
-    <div id="historytabs" class="tabs"><button data-htab="sessions" class="sel">Sessions</button><button data-htab="exercises">Exercises</button></div>
+    <div id="historytabs" class="tabs"><button data-htab="sessions" class="sel">Sessions</button><button data-htab="exercises">Exercises</button><button data-htab="warmups">Warm-ups</button></div>
     <div id="historylist"></div>
   </dialog>
   <dialog id="progress" class="big-dialog">
     <div class="dlg-head"><h2 id="progresstitle">Progress</h2><button data-pg="close" class="iconbtn" aria-label="Close">✕</button></div>
-    <div id="progresstabs" class="tabs"><button data-pg="tab" data-tab="prs" class="sel">PRs &amp; Lift Trends</button><button data-pg="tab" data-tab="past">Past Sessions</button></div>
+    <div id="progresstabs" class="tabs"><button data-pg="tab" data-tab="prs" class="sel">PRs</button><button data-pg="tab" data-tab="past">Past</button><button data-pg="tab" data-tab="warmups">Warm-ups</button></div>
     <div id="progressbody"></div>
   </dialog>
   <dialog id="editdlg" class="big-dialog">
@@ -135,9 +136,14 @@
     <h2 id="swaptitle">Swap exercise</h2>
     <p class="muted small" id="swapsub">For this session only. Your base plan stays unchanged.</p>
     <div id="swapchips" class="quickchips"></div>
+    <div class="catfilters">
+      <select id="swapmuscle" class="plsel" aria-label="Filter by muscle"><option value="">Any muscle</option></select>
+      <select id="swapequip" class="plsel" aria-label="Filter by equipment"><option value="">Any equipment</option></select>
+    </div>
     <label class="muted small">Exercise name
-      <input id="swapname" class="edin wide" type="text" maxlength="100" placeholder="Type or tap an alternative above" autocomplete="off">
+      <input id="swapname" class="edin wide" type="search" maxlength="100" placeholder="Search name, alias, muscle, or equipment" autocomplete="off">
     </label>
+    <div id="swapresults" class="catresults"></div>
     <div class="typepills" id="swaptype">
       <button type="button" data-stype="weighted" class="sel">Weighted (kg × reps)</button>
       <button type="button" data-stype="bodyweight">Bodyweight</button>
@@ -154,9 +160,14 @@
     <h2>Add exercise</h2>
     <p class="muted small">Added to this session only. Does not change your base plan.</p>
     <div id="addexchips" class="quickchips"></div>
+    <div class="catfilters">
+      <select id="addexmuscle" class="plsel" aria-label="Filter by muscle"><option value="">Any muscle</option></select>
+      <select id="addexequip" class="plsel" aria-label="Filter by equipment"><option value="">Any equipment</option></select>
+    </div>
     <label class="muted small">Exercise name
-      <input id="addexname" class="edin wide" type="text" maxlength="100" placeholder="e.g. Cable Lateral Raise" autocomplete="off">
+      <input id="addexname" class="edin wide" type="search" maxlength="100" placeholder="Search name, alias, muscle, or equipment" autocomplete="off">
     </label>
+    <div id="addexresults" class="catresults"></div>
     <div class="typepills" id="addextype">
       <button type="button" data-atype="weighted" class="sel">Weighted</button>
       <button type="button" data-atype="bodyweight">Bodyweight</button>

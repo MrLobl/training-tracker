@@ -5,8 +5,10 @@ Offline-first phone web app (PWA) for Reginald's 12-week training plan. No build
 ## Files
 - `index.html`, `styles.css`, `app.js`: the app.
 - `plan.json`: **the workouts.** Bots update this file to change loads, sets, EMOMs, etc. The app never needs code changes for plan updates.
+- `exercises.json`: lean MoveKit catalog (CC BY 4.0 metadata only: names, aliases, muscles, equipment, movement patterns, unilateral flag). No preview videos or paid MP4s.
 - `manifest.webmanifest`, `sw.js`, `icons/`: install to home screen + offline cache (network-first, so plan updates appear when online).
 - `test/progression.e2e.mjs`: headless Chrome checks for work-set carry-forward and auto-nudge (`node test/progression.e2e.mjs`, needs `puppeteer-core` and Chrome).
+- `test/warmup-movekit.e2e.mjs`: warm-up checklist persistence/history/export/sync payload, MoveKit swap/search, and upgrade from the previous cache with an active session intact.
 
 ## plan.json structure
 - `weekdays`: which workout id each weekday shows (`sun: null` = rest day).
@@ -58,6 +60,14 @@ On normal build weeks, work sets prefill from the last completed session for tha
 - Warm-up sets, lead warm-ups, and bodyweight-only sets with no weight stay on the plan.
 - Values already entered or ticked in the current session are never overwritten.
 - The exercise card shows the existing `Last: …` summary plus a `+2.5 kg` / `Progressed` or `Carried forward` pill. Cache `tt-v22`. Cardio rowing (Monday intervals, Thursday AMRAP/EMOM, Friday threshold intervals and the 2000 m benchmark, now Assault Bike: 100 cal for time; block id `row-2000` kept) replaced with Assault Bike; cache `tt-v23`.
+
+## Session warm-up tracking and MoveKit catalog (tt-v24)
+Session warm-up checklist ticks still live in `session.blocks[blockId].warmupPrep` while the workout is open. Moves prescribed as sets/reps (`2 × 10`) log each set in `session.blocks[blockId].warmupSets` with weight, reps, and tick time. Timed stretches stay a 1-tap tick. Finishing snapshots names, details, sets, completion, and timestamps onto `session.warmupChecklist`.
+- Set rows prefill weight and reps from the last time that warm-up move was logged; first use falls back to the prescribed reps and bodyweight/blank weight.
+- History, Past sessions, and Progress → Warm-ups show the checklist, set loads, and consistency over time.
+- Export / copy / cloud sync include `kind: "session-warmup"` rows (one per logged set when the move has sets) and the snapshot on the session record, including older finished sessions that only have `warmupPrep`.
+- Swap, Add exercise, and Plan editor search the bundled MoveKit catalog by name, alias, muscle, and equipment. Swap chips are ranked by movement pattern, primary muscles, and equipment.
+- Attribution: Exercise data by [MoveKit](https://movekit.com), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Cache `tt-v24`.
 - Export rows: one row per ticked move, `kind` = `warmup-mobility` or `cooldown`, `block` = `mob-warmup`/`mob-cooldown`, `set` = move number, `duration_s` = planned seconds (both sides), `logged_at` = tick time, `note` = reps / each side / timed or ticked. The existing `warmup` kind still means the lifting warm-up sets.
 - `estMin` (workout field, or per-week `patch.estMin`): planned door-to-door minutes (about 90), shown above the first card. Parking limit is 1 h 55 for the whole visit.
 
